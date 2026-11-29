@@ -21,5 +21,8 @@ jobs:
       - name: Instalar dependencias
         run: npm install --legacy-peer-deps
 
+      - name: Verificar traducciones (JSON valido y paridad es/en)
+        run: npm run check:i18n
+
       - name: Build de produccion
         run: npm run build

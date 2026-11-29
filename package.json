@@ -7,6 +7,7 @@
     "build": "ng build --configuration production",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "serve:ssr:reserwaya": "node dist/reserwaya/server/server.mjs",
     "deploy:synth": "npm --prefix deploy/infra run synth",
     "deploy:diff": "npm --prefix deploy/infra run diff",
