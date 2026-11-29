@@ -4,9 +4,13 @@ import { firstValueFrom, map } from 'rxjs';
 import { AuthService } from './auth.service';
 import { UserRole } from './roles';
 
+// inject() solo funciona antes del primer await: después ya no hay contexto de inyección
+// (NG0203). Por eso el Router se obtiene al inicio de cada guard.
+
 export function requireAuth(): CanActivateFn {
   return async () => {
     const auth = inject(AuthService);
+    const router = inject(Router);
     await auth.ready;
     if (auth.hasAccessToken) {
       return true;
@@ -15,7 +19,7 @@ export function requireAuth(): CanActivateFn {
       if (authenticated) {
         return true as boolean | UrlTree;
       }
-      return inject(Router).createUrlTree(['/']) as UrlTree;
+      return router.createUrlTree(['/']);
     })));
   };
 }
@@ -23,15 +27,16 @@ export function requireAuth(): CanActivateFn {
 export function requireRoles(roles: UserRole[]): CanActivateFn {
   return async () => {
     const auth = inject(AuthService);
+    const router = inject(Router);
     await auth.ready;
     if (auth.hasAccessToken) {
-      return auth.hasAnyRole(roles) ? true : (inject(Router).createUrlTree(['/']) as UrlTree);
+      return auth.hasAnyRole(roles) ? true : router.createUrlTree(['/']);
     }
     return firstValueFrom(auth.login().pipe(map((authenticated) => {
       if (!authenticated) {
-        return inject(Router).createUrlTree(['/']) as UrlTree;
+        return router.createUrlTree(['/']);
       }
-      return auth.hasAnyRole(roles) ? true : (inject(Router).createUrlTree(['/']) as UrlTree);
+      return auth.hasAnyRole(roles) ? true : router.createUrlTree(['/']);
     })));
   };
 }

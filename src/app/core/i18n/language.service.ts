@@ -1,5 +1,5 @@
 import { Injectable, PLATFORM_ID, inject, signal } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { TranslateService } from '@ngx-translate/core';
 
 export const SUPPORTED_LANGUAGES = ['es', 'en'] as const;
@@ -12,17 +12,19 @@ const STORAGE_KEY = 'ry_lang';
 export class LanguageService {
   private readonly translate = inject(TranslateService);
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
+  private readonly doc = inject(DOCUMENT);
   private readonly current = signal<SupportedLanguage>(DEFAULT_LANGUAGE);
 
   readonly currentLanguage = this.current.asReadonly();
 
   constructor() {
     this.translate.addLangs([...SUPPORTED_LANGUAGES]);
-    this.translate.use(this.resolveInitial());
-
     this.translate.onLangChange.subscribe(({ lang }) => {
       this.current.set(lang as SupportedLanguage);
+      // El atributo lang orienta a lectores de pantalla y buscadores (es/en).
+      this.doc.documentElement.lang = lang;
     });
+    this.translate.use(this.resolveInitial());
   }
 
   setLanguage(lang: SupportedLanguage): void {

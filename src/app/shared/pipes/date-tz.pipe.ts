@@ -18,6 +18,8 @@ export class DateTzPipe implements PipeTransform {
     const fmt = new Intl.DateTimeFormat(locale, {
       timeZone: options.timeZone,
       dateStyle: options.dateStyle ?? 'medium',
+      // timeStyle estaba en la interfaz pero no se aplicaba: la hora nunca se mostraba.
+      ...(options.timeStyle ? { timeStyle: options.timeStyle } : {}),
     });
     return fmt.format(new Date(value));
   }

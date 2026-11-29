@@ -35,7 +35,9 @@
   "footer": {
     "about": "Plataforma de reservas con pago integrado para negocios de servicios por turno.",
     "rights": "Todos los derechos reservados.",
-    "privacy_full": "Política de Privacidad y Tratamiento de Datos Personales (Habeas Data)"
+    "privacy_full": "Política de Privacidad y Tratamiento de Datos Personales (Habeas Data)",
+    "privacy": "Política de Privacidad",
+    "habeas": "Tratamiento de Datos Personales (Habeas Data)"
   },
   "privacy": {
     "back": "Volver al sitio principal"
@@ -277,6 +279,37 @@
     "status": "Estado",
     "menu_reports": "Reportes",
     "menu_personalization": "Personalización",
+    "actions": "Acciones",
+    "no_upcoming": "No hay citas próximas.",
+    "branding_title": "Personalización del negocio",
+    "branding_subtitle": "Haz que tu página pública refleje la identidad de tu negocio.",
+    "branding_logo_title": "Logo del negocio",
+    "branding_logo_hint": "PNG, JPG o WebP. Se optimiza automáticamente a un formato liviano (máx. 160 KB).",
+    "branding_logo_upload": "Subir logo",
+    "branding_logo_remove": "Quitar logo",
+    "branding_logo_empty": "Aún no hay logo",
+    "branding_logo_processing": "Optimizando imagen…",
+    "branding_logo_saved": "Logo actualizado correctamente.",
+    "branding_logo_removed": "Logo eliminado.",
+    "branding_logo_error_type": "Selecciona una imagen PNG, JPG o WebP.",
+    "branding_logo_error_small": "La imagen es muy pequeña. Usa una de al menos 64x64 px.",
+    "branding_logo_error_size": "La imagen supera el tamaño permitido. Prueba con una más pequeña.",
+    "branding_logo_error": "No se pudo subir el logo. Inténtalo de nuevo.",
+    "branding_color_title": "Color de marca",
+    "branding_color_hint": "Este color se aplica solo a tu página pública.",
+    "branding_color_presets": "Colores sugeridos",
+    "branding_color_custom": "Color personalizado",
+    "branding_color_save": "Guardar color",
+    "branding_color_saved": "Color actualizado correctamente.",
+    "branding_color_error": "No se pudo guardar el color. Inténtalo de nuevo.",
+    "branding_color_invalid": "Ingresa un color hexadecimal válido (por ejemplo #2E7D32).",
+    "branding_preview": "Vista previa",
+    "branding_preview_title": "Así se verá tu negocio",
+    "branding_preview_cta": "Reservar ahora",
+    "branding_empty": "No encontramos un negocio para personalizar.",
+    "branding_load_error": "No se pudo cargar la personalización.",
+    "branding_public_link": "Ver página pública",
+    "branding_public_hint": "Los cambios se reflejan en tu página pública."
   },
   "owner": {
     "overview_title": "Resumen del negocio",

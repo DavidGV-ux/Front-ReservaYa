@@ -194,11 +194,12 @@ export class BookingService {
     const body = reason?.trim() ? { reason: reason.trim() } : {};
     if (!environment.useMockBackend) {
       const { tenantId, id } = appointment;
-      const request =
+      // Todas las rutas exigen sesión y la cabecera x-tenant-id (la del cliente también desde H-A09).
+      const path =
         by === 'client'
-          ? this.api.post<BackendAppointment>(`/public/${tenantId}/appointments/${id}/cancel`, body)
-          : this.api.post<BackendAppointment>(`/${by}/${tenantId}/appointments/${id}/cancel`, body, tenantId);
-      return request.pipe(map(mapAppointment));
+          ? `/public/${tenantId}/appointments/${id}/cancel`
+          : `/${by}/${tenantId}/appointments/${id}/cancel`;
+      return this.api.post<BackendAppointment>(path, body, tenantId).pipe(map(mapAppointment));
     }
 
     const estimate = estimateCancellation(appointment, this.tenants.currentTenant() ?? MOCK_TENANT, by);

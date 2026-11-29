@@ -7,6 +7,9 @@
     "build": "ng build --configuration production",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
+    "test:ci": "ng test --watch=false",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "smoke:ssr": "node scripts/ssr-smoke.mjs",
     "serve:ssr:reserwaya": "node dist/reserwaya/server/server.mjs",
     "deploy:synth": "npm --prefix deploy/infra run synth",
     "deploy:diff": "npm --prefix deploy/infra run diff",
@@ -55,6 +58,7 @@
     "@angular/compiler-cli": "^21.0.0",
     "@types/express": "^5.0.1",
     "@types/node": "^20.17.19",
+    "axe-core": "^4.10.3",
     "jsdom": "^27.1.0",
     "typescript": "~5.9.2",
     "vitest": "^4.0.8"

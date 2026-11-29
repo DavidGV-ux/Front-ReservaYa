@@ -35,7 +35,9 @@
   "footer": {
     "about": "Booking platform with integrated payment for appointment-based service businesses.",
     "rights": "All rights reserved.",
-    "privacy_full": "Privacy Policy and Personal Data Processing (Habeas Data)"
+    "privacy_full": "Privacy Policy and Personal Data Processing (Habeas Data)",
+    "privacy": "Privacy Policy",
+    "habeas": "Personal Data Processing (Habeas Data)"
   },
   "privacy": {
     "back": "Back to the main page"
