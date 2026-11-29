@@ -29,3 +29,6 @@ jobs:
 
       - name: Build de produccion
         run: npm run build
+
+      - name: Smoke SSR (rutas publicas 200 con titulo, descripcion, canonica e idioma)
+        run: npm run smoke:ssr

@@ -9,6 +9,7 @@
     "test": "ng test",
     "test:ci": "ng test --watch=false",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "smoke:ssr": "node scripts/ssr-smoke.mjs",
     "serve:ssr:reserwaya": "node dist/reserwaya/server/server.mjs",
     "deploy:synth": "npm --prefix deploy/infra run synth",
     "deploy:diff": "npm --prefix deploy/infra run diff",
