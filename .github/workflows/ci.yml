@@ -24,5 +24,8 @@ jobs:
       - name: Verificar traducciones (JSON valido y paridad es/en)
         run: npm run check:i18n
 
+      - name: Pruebas unitarias
+        run: npm run test:ci
+
       - name: Build de produccion
         run: npm run build
