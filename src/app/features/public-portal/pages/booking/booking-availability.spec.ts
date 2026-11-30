@@ -1,8 +1,8 @@
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { TranslateService } from '@ngx-translate/core';
+import Swal from 'sweetalert2';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -14,6 +14,8 @@ import { PortalDataService } from '../../services/portal-data.service';
 import { TenantService } from '../../services/tenant.service';
 import { WompiCheckoutService } from '../../services/wompi-checkout.service';
 import { BookingPage } from './booking.page';
+
+vi.mock('sweetalert2', () => ({ default: { fire: vi.fn(async () => ({})) } }));
 
 type PageInternals = {
   selService: { set(v: unknown): void };
@@ -38,11 +40,11 @@ describe('Disponibilidad de horarios en tiempo real', () => {
   let page: PageInternals;
   let slotsFor: ReturnType<typeof vi.fn>;
   let create: ReturnType<typeof vi.fn>;
-  let snackbar: { open: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     slotsFor = vi.fn(() => of([slot]));
     create = vi.fn(() => of({}));
+    vi.mocked(Swal.fire).mockClear();
 
     TestBed.configureTestingModule({
       providers: [
@@ -87,14 +89,15 @@ describe('Disponibilidad de horarios en tiempo real', () => {
       ],
     });
     fixture = TestBed.createComponent(BookingPage);
-    snackbar = fixture.debugElement.injector.get(MatSnackBar) as unknown as { open: ReturnType<typeof vi.fn> };
-    vi.spyOn(snackbar, 'open').mockReturnValue(undefined as never);
     page = fixture.componentInstance as unknown as PageInternals;
     page.selService.set(MOCK_SERVICES[0]);
     page.selProfessional.set(MOCK_PROFESSIONALS[0]);
   });
 
-  afterEach(() => fixture.destroy());
+  afterEach(() => {
+    fixture.destroy();
+    vi.restoreAllMocks();
+  });
 
   it('pinta los horarios ocupados en gris con el motivo', () => {
     page.slotsList.set([{ ...slot, available: false, reason: 'booked' }]);
@@ -106,7 +109,30 @@ describe('Disponibilidad de horarios en tiempo real', () => {
     expect(button.textContent).toContain('booking.slot_booked');
   });
 
-  it('libera la selección y avisa si otro usuario toma el horario', () => {
+  it('muestra el motivo correcto en cada horario gris', () => {
+    page.slotsList.set([
+      { ...slot, available: false, reason: 'booked' },
+      { ...slot, start: new Date('2026-12-01T09:30:00-05:00'), available: false, reason: 'block' },
+      { ...slot, start: new Date('2026-12-01T10:00:00-05:00'), available: false, reason: 'past' },
+    ]);
+    fixture.detectChanges();
+
+    const labels = Array.from<Element>(
+      fixture.nativeElement.querySelectorAll('.slot-grid__slot-reason'),
+    ).map((node) => node.textContent?.trim());
+    expect(labels).toEqual(['booking.slot_booked', 'booking.slot_blocked', 'booking.slot_past']);
+  });
+
+  it('aclara en la selección que el horario se aparta al pagar', () => {
+    page.slotsList.set([slot]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.booking__slot-note')?.textContent).toContain(
+      'booking.slot_hold_notice',
+    );
+  });
+
+  it('libera la selección y avisa con SweetAlert si otro usuario toma el horario', async () => {
     page.onDaySelect(new Date('2026-12-01T00:00:00-05:00'));
     page.selSlot.set(slot);
     slotsFor.mockReturnValue(of([{ ...slot, available: false, reason: 'booked' }]));
@@ -114,10 +140,10 @@ describe('Disponibilidad de horarios en tiempo real', () => {
     page.refreshSlots();
 
     expect(page.selSlot()).toBeNull();
-    expect(snackbar.open).toHaveBeenCalledWith(
-      'booking.slot_taken',
-      'OK',
-      { panelClass: 'app-error' },
+    await vi.waitFor(() =>
+      expect(Swal.fire).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'booking.slot_taken', icon: 'warning' }),
+      ),
     );
   });
 
