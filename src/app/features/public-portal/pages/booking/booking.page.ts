@@ -155,12 +155,13 @@ interface WompiCheckoutResult {
                   (click)="onSlotSelect(slot)"
                 >
                   {{ slotTimeLabel(slot.start) }}
-                  @if (!slot.available && slot.reason === 'booked') {
-                    <span class="slot-grid__slot-reason">{{ 'booking.slot_booked' | translate }}</span>
+                  @if (!slot.available) {
+                    <span class="slot-grid__slot-reason">{{ slotReasonLabel(slot) }}</span>
                   }
                 </button>
               }
             </div>
+            <p class="booking__slot-note">{{ 'booking.slot_hold_notice' | translate }}</p>
             @if (!hasAvailableSlots()) {
               <p class="booking__empty">{{ 'common.noAvailability' | translate }}</p>
             }
@@ -579,6 +580,13 @@ interface WompiCheckoutResult {
       text-decoration: none;
     }
 
+    .booking__slot-note {
+      margin: 8px 0 0;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--mat-sys-on-surface-variant);
+    }
+
     .booking__empty {
       color: var(--mat-sys-on-surface-variant);
       text-align: center;
@@ -870,7 +878,7 @@ export class BookingPage implements OnInit, OnDestroy {
         const selected = this.selSlot();
         if (selected && !slots.some((s) => s.start.getTime() === selected.start.getTime() && s.available)) {
           this.selSlot.set(null);
-          this.snackbar.open(this.translate.instant('booking.slot_taken'), 'OK', { panelClass: 'app-error' });
+          void this.notifySlotTaken();
         }
       });
   }
@@ -890,6 +898,15 @@ export class BookingPage implements OnInit, OnDestroy {
 
   protected isSelectedSlot(slot: SlotView): boolean {
     return this.selSlot()?.start.getTime() === slot.start.getTime();
+  }
+
+  protected slotReasonLabel(slot: SlotView): string {
+    const key =
+      slot.reason === 'block' ? 'booking.slot_blocked'
+      : slot.reason === 'past' ? 'booking.slot_past'
+      : slot.reason === 'gap' ? 'booking.slot_gap'
+      : 'booking.slot_booked';
+    return this.translate.instant(key);
   }
 
   protected hasAvailableSlots(): boolean {
@@ -932,7 +949,7 @@ export class BookingPage implements OnInit, OnDestroy {
     const cached = this.slots();
     if (cached.length && !cached.some((s) => s.start.getTime() === slot.start.getTime() && s.available)) {
       this.selSlot.set(null);
-      this.snackbar.open(this.translate.instant('booking.slot_taken'), 'OK', { panelClass: 'app-error' });
+      void this.notifySlotTaken();
       return;
     }
 
@@ -1088,6 +1105,16 @@ export class BookingPage implements OnInit, OnDestroy {
   private slotConflict(): void {
     this.snackbar.open(this.translate.instant('booking.payment_timeout'), 'OK', { panelClass: 'app-error' });
     this.resetSchedule();
+  }
+
+  private async notifySlotTaken(): Promise<void> {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const { default: Swal } = await import('sweetalert2');
+    await Swal.fire({
+      icon: 'warning',
+      title: this.translate.instant('booking.slot_taken'),
+      customClass: { popup: 'ry-swal' },
+    });
   }
 
   private locale(): string {
