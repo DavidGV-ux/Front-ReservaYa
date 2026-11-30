@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { MatCardModule } from '@angular/material/card';
 import { MatTableModule } from '@angular/material/table';
 import { MatIconModule } from '@angular/material/icon';
+import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import {
@@ -10,10 +11,19 @@ import {
 } from '../../../dashboard/services/dashboard.service';
 import { LedgerEntry, Tenant, Currency } from '../../../../shared/models/domain.model';
 import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
+import { periodRange, PaymentPeriod } from '../../../../shared/utils/period-range';
 
 @Component({
   selector: 'app-owner-payments',
-  imports: [MatCardModule, MatTableModule, MatIconModule, MatProgressSpinnerModule, TranslatePipe, MoneyPipe],
+  imports: [
+    MatCardModule,
+    MatTableModule,
+    MatIconModule,
+    MatButtonModule,
+    MatProgressSpinnerModule,
+    TranslatePipe,
+    MoneyPipe,
+  ],
   template: `
     <div class="pagos">
       <div class="pagos__head">
@@ -21,6 +31,21 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
         @if (tenant(); as t) {
           <p>{{ t.name }} · {{ 'owner.pagos.subtitle' | translate }}</p>
         }
+      </div>
+
+      <div class="pagos__filters">
+        <label>
+          <span>{{ 'owner.pagos.filter_date' | translate }}</span>
+          <input type="date" [value]="filterDate()" (change)="onDateChange($event)" />
+        </label>
+        <label>
+          <span>{{ 'owner.pagos.filter_label' | translate }}</span>
+          <select [value]="period()" (change)="onPeriodChange($event)">
+            @for (option of periods; track option) {
+              <option [value]="option">{{ 'owner.pagos.filter_' + option | translate }}</option>
+            }
+          </select>
+        </label>
       </div>
 
       @if (loading()) {
@@ -139,6 +164,40 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
           </mat-card>
         </div>
       }
+
+      <mat-card class="panel pagos__bank">
+        <div class="panel__head">
+          <h2>{{ 'dashboard.bank_title' | translate }}</h2>
+          <p>{{ 'dashboard.bank_hint' | translate }}</p>
+        </div>
+        <div class="pagos__bank-fields">
+          <label>
+            <span>{{ 'dashboard.bank_name' | translate }}</span>
+            <input type="text" maxlength="80" [value]="bankName()" (input)="onBankName($any($event.target).value)" />
+          </label>
+          <label>
+            <span>{{ 'dashboard.bank_account' | translate }}</span>
+            <input
+              type="text"
+              maxlength="40"
+              inputmode="numeric"
+              [value]="bankAccount()"
+              (input)="onBankAccount($any($event.target).value)"
+            />
+          </label>
+          <button mat-flat-button color="primary" type="button" [disabled]="savingBank()" (click)="saveBank()">
+            @if (savingBank()) {
+              <mat-spinner diameter="18" />
+            } @else {
+              <mat-icon>save</mat-icon>
+            }
+            {{ 'dashboard.bank_save' | translate }}
+          </button>
+        </div>
+        @if (bankLast4()) {
+          <p class="pagos__bank-hint">{{ 'dashboard.bank_account_last4' | translate: { last4: bankLast4() } }}</p>
+        }
+      </mat-card>
     </div>
   `,
   styles: `
@@ -159,6 +218,32 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       p {
         margin: 4px 0 0;
         color: var(--mat-sys-on-surface-variant);
+      }
+    }
+
+    .pagos__filters {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--mat-sys-on-surface-variant);
+      }
+
+      input,
+      select {
+        min-height: 36px;
+        padding: 0 8px;
+        border: 1px solid var(--mat-sys-outline-variant);
+        border-radius: 8px;
+        background: var(--mat-sys-surface);
+        color: var(--mat-sys-on-surface);
+        font: inherit;
       }
     }
 
@@ -286,6 +371,46 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       text-align: center;
       color: var(--mat-sys-on-surface-variant);
     }
+
+    .pagos__bank {
+      margin-top: 24px;
+
+      p {
+        margin: 4px 0 0;
+        color: var(--mat-sys-on-surface-variant);
+        font-size: 13px;
+      }
+    }
+
+    .pagos__bank-fields {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      margin-top: 12px;
+
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--mat-sys-on-surface-variant);
+      }
+
+      input {
+        min-height: 36px;
+        padding: 0 8px;
+        border: 1px solid var(--mat-sys-outline-variant);
+        border-radius: 8px;
+        background: var(--mat-sys-surface);
+        color: var(--mat-sys-on-surface);
+        font: inherit;
+      }
+    }
+
+    .pagos__bank-hint {
+      font-variant-numeric: tabular-nums;
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -296,8 +421,21 @@ export class OwnerPaymentsPage implements OnInit {
 
   protected readonly pCols = ['client', 'when', 'advance', 'due', 'pay'];
   protected readonly mCols = ['date', 'ref', 'type', 'amount'];
+  protected readonly periods: PaymentPeriod[] = ['day', 'week', 'month', 'year'];
+
+  private readonly periodSignal = signal<PaymentPeriod>('month');
+  private readonly dateSignal = signal(new Date().toISOString().slice(0, 10));
+  private currentTenantId = '';
+
+  protected readonly period = this.periodSignal.asReadonly();
+  protected readonly filterDate = this.dateSignal.asReadonly();
 
   private readonly tenantSignal = signal<Tenant | null>(null);
+  private readonly bankTenantSignal = signal<Tenant | null>(null);
+  private readonly bankNameSignal = signal('');
+  private readonly bankAccountSignal = signal('');
+  private readonly bankLast4Signal = signal('');
+  private readonly savingBankSignal = signal(false);
   private readonly rowsSignal = signal<OwnerAppointmentRow[]>([]);
   private readonly movementsSignal = signal<LedgerEntry[]>([]);
   private readonly revenueSignal = signal(0);
@@ -305,6 +443,10 @@ export class OwnerPaymentsPage implements OnInit {
   private readonly loadingSignal = signal(true);
 
   protected readonly tenant = this.tenantSignal.asReadonly();
+  protected readonly bankName = this.bankNameSignal.asReadonly();
+  protected readonly bankAccount = this.bankAccountSignal.asReadonly();
+  protected readonly bankLast4 = this.bankLast4Signal.asReadonly();
+  protected readonly savingBank = this.savingBankSignal.asReadonly();
   protected readonly rows = this.rowsSignal.asReadonly();
   protected readonly movements = this.movementsSignal.asReadonly();
   protected readonly loading = this.loadingSignal.asReadonly();
@@ -332,28 +474,101 @@ export class OwnerPaymentsPage implements OnInit {
         this.loadingSignal.set(false);
         return;
       }
-      const tenantId = membership.tenantId;
-      this.dashboard.ownerOverview(tenantId).subscribe({
-        next: (overview) => {
-          this.tenantSignal.set(overview.tenant);
-          this.revenueSignal.set(Math.round(overview.revenue * 100) / 100);
-          this.commissionSignal.set(Math.round(overview.commission * 100) / 100);
-          this.movementsSignal.set(overview.movements);
-        },
-        error: () => {
-          this.movementsSignal.set([]);
-        },
-      });
-      this.dashboard.ownerAppointments(tenantId).subscribe({
-        next: (result) => {
-          this.rowsSignal.set(result.rows);
-          this.loadingSignal.set(false);
-        },
-        error: () => {
-          this.rowsSignal.set([]);
-          this.loadingSignal.set(false);
-        },
-      });
+      this.currentTenantId = membership.tenantId;
+      this.load(membership.tenantId);
+      this.loadBank(membership.tenantId);
+    });
+  }
+
+  private loadBank(tenantId: string): void {
+    this.dashboard.ownerBranding(tenantId).subscribe((tenant) => {
+      this.bankTenantSignal.set(tenant);
+      this.bankNameSignal.set(tenant.settings.bankName ?? '');
+      this.bankAccountSignal.set(tenant.settings.bankAccount ?? '');
+      this.bankLast4Signal.set(tenant.settings.bankAccountLast4 ?? '');
+    });
+  }
+
+  protected onBankName(value: string): void {
+    this.bankNameSignal.set(value);
+  }
+
+  protected onBankAccount(value: string): void {
+    this.bankAccountSignal.set(value);
+  }
+
+  protected async saveBank(): Promise<void> {
+    const tenant = this.bankTenantSignal();
+    if (!tenant || this.savingBankSignal()) return;
+    const name = this.bankNameSignal().trim();
+    const account = this.bankAccountSignal().trim();
+    const notify = async (key: string, icon: 'success' | 'error') => {
+      try {
+        const { default: Swal } = await import('sweetalert2');
+        await Swal.fire({
+          icon,
+          title: this.translate.instant(key),
+          confirmButtonText: this.translate.instant('common.close'),
+          customClass: { popup: 'ry-swal' },
+        });
+      } catch {
+        // La alerta no debe impedir el guardado ni romper la página.
+      }
+    };
+    if (!name || account.replace(/\D/g, '').length < 4) {
+      await notify('dashboard.bank_invalid', 'error');
+      return;
+    }
+    this.savingBankSignal.set(true);
+    this.dashboard.updateOwnerSettings(tenant.tenantId, tenant.version, name, account).subscribe({
+      next: (updated) => {
+        this.bankNameSignal.set(updated.settings.bankName ?? '');
+        this.bankAccountSignal.set(updated.settings.bankAccount ?? '');
+        this.bankLast4Signal.set(updated.settings.bankAccountLast4 ?? '');
+        this.savingBankSignal.set(false);
+        void notify('dashboard.bank_saved', 'success');
+      },
+      error: () => {
+        this.savingBankSignal.set(false);
+        void notify('dashboard.bank_error', 'error');
+      },
+    });
+  }
+
+  protected onPeriodChange(event: Event): void {
+    this.periodSignal.set((event.target as HTMLSelectElement).value as PaymentPeriod);
+    this.load(this.currentTenantId);
+  }
+
+  protected onDateChange(event: Event): void {
+    this.dateSignal.set((event.target as HTMLInputElement).value);
+    this.load(this.currentTenantId);
+  }
+
+  private load(tenantId: string): void {
+    if (!tenantId) return;
+    const { from, to } = periodRange(this.periodSignal(), this.dateSignal());
+    this.loadingSignal.set(true);
+    this.dashboard.ownerOverview(tenantId, from, to).subscribe({
+      next: (overview) => {
+        this.tenantSignal.set(overview.tenant);
+        this.revenueSignal.set(Math.round(overview.revenue * 100) / 100);
+        this.commissionSignal.set(Math.round(overview.commission * 100) / 100);
+        this.movementsSignal.set(overview.movements);
+      },
+      error: () => {
+        this.movementsSignal.set([]);
+      },
+    });
+    this.dashboard.ownerAppointments(tenantId, from, to).subscribe({
+      next: (result) => {
+        this.rowsSignal.set(result.rows);
+        this.loadingSignal.set(false);
+      },
+      error: () => {
+        this.rowsSignal.set([]);
+        this.loadingSignal.set(false);
+      },
     });
   }
 

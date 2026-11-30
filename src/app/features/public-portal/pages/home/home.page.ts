@@ -9,6 +9,7 @@ import { TenantService, tenantSlugFromSnapshot } from '../../services/tenant.ser
 import { PortalDataService } from '../../services/portal-data.service';
 import { Professional, Service } from '../../../../shared/models/domain.model';
 import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
+import { ServicePhotosCarousel } from '../../../../shared/components/service-photos-carousel/service-photos-carousel.component';
 
 @Component({
   selector: 'app-home-page',
@@ -19,6 +20,7 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
     MatCardModule,
     TranslatePipe,
     MoneyPipe,
+    ServicePhotosCarousel,
   ],
   template: `
     <section class="hero">
@@ -55,7 +57,12 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
     @if (tenant()?.logoUrl) {
       <section class="brand-showcase">
         <div class="brand-showcase__card">
-          <div class="brand-showcase__texture" [style.background-image]="logoTexture()"></div>
+          <img
+            class="brand-showcase__logo"
+            [src]="tenant()?.logoUrl ?? ''"
+            crossorigin="anonymous"
+            [alt]="tenant()?.name ?? ''"
+          />
           <div class="brand-showcase__overlay"></div>
           <div class="brand-showcase__content">
             <span class="brand-showcase__eyebrow">{{ 'home.brand_eyebrow' | translate }}</span>
@@ -77,6 +84,7 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       <div class="services-grid">
         @for (service of services(); track service.id) {
           <mat-card class="service-card">
+            <app-service-photos-carousel [photos]="service.photos ?? []" [alt]="service.name" />
             <mat-card-header>
               <mat-card-title>{{ service.name }}</mat-card-title>
               <mat-card-subtitle>{{ service.durationMinutes }} {{ 'common.minutes' | translate }}</mat-card-subtitle>
@@ -108,7 +116,11 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       <div class="team-grid">
         @for (professional of professionals(); track professional.id) {
           <div class="team-card">
-            <span class="team-card__avatar">{{ professional.name.charAt(0) }}</span>
+            @if (professional.avatarUrl) {
+              <img class="team-card__avatar" [src]="professional.avatarUrl" [alt]="professional.name" loading="lazy" crossorigin="anonymous" />
+            } @else {
+              <span class="team-card__avatar">{{ professional.name.charAt(0) }}</span>
+            }
             <strong>{{ professional.name }}</strong>
             <span>{{ professional.title }}</span>
           </div>
@@ -161,7 +173,8 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
   styles: `
     .hero {
       background:
-        radial-gradient(1200px 400px at 80% -10%, color-mix(in srgb, var(--mat-sys-primary) 18%, transparent), transparent),
+        radial-gradient(900px 360px at 12% 0%, color-mix(in srgb, var(--mat-sys-tertiary) 12%, transparent), transparent),
+        radial-gradient(1200px 400px at 80% -10%, color-mix(in srgb, var(--tenant-brand, var(--mat-sys-primary)) 18%, transparent), transparent),
         var(--mat-sys-surface);
       border-bottom: 1px solid var(--mat-sys-outline-variant);
     }
@@ -180,7 +193,7 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
     .hero__badge {
       padding: 4px 14px;
       border-radius: 999px;
-      background: var(--mat-sys-primary-container);
+      background: color-mix(in srgb, var(--tenant-brand, var(--mat-sys-primary)) 14%, var(--mat-sys-surface));
       color: var(--mat-sys-on-primary-container);
       font-weight: 600;
       font-size: 13px;
@@ -238,23 +251,28 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       position: relative;
       border-radius: 28px;
       overflow: hidden;
-      min-height: 260px;
+      min-height: 320px;
       background: var(--tenant-brand, var(--mat-sys-primary));
       display: flex;
       align-items: center;
-      padding: 32px 28px;
+      padding: 32px 268px 32px 32px;
       box-shadow: 0 24px 60px -32px color-mix(in srgb, var(--tenant-brand, var(--mat-sys-primary)) 70%, transparent);
     }
 
-    .brand-showcase__texture {
+    .brand-showcase__logo {
       position: absolute;
-      inset: -10%;
-      background-repeat: repeat;
-      background-size: 96px 96px;
-      opacity: 0.16;
-      filter: grayscale(1) brightness(2.2);
-      transform: rotate(-8deg);
-      pointer-events: none;
+      z-index: 2;
+      top: 50%;
+      right: 32px;
+      transform: translateY(-50%);
+      width: 200px;
+      height: 200px;
+      border-radius: 28px;
+      object-fit: contain;
+      background: #ffffff;
+      padding: 14px;
+      box-sizing: border-box;
+      box-shadow: 0 18px 44px -14px rgba(0, 0, 0, 0.55);
     }
 
     .brand-showcase__overlay {
@@ -333,6 +351,11 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       gap: 20px;
     }
 
+    .service-card {
+      border-radius: var(--ry-radius-lg);
+      box-shadow: var(--ry-shadow-soft);
+    }
+
     .service-card mat-card-actions {
       display: flex;
       align-items: center;
@@ -357,8 +380,9 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
 
     .team-card {
       border: 1px solid var(--mat-sys-outline-variant);
-      border-radius: 16px;
+      border-radius: var(--ry-radius-lg);
       padding: 24px;
+      box-shadow: var(--ry-shadow-soft);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -370,20 +394,22 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       width: 64px;
       height: 64px;
       border-radius: 50%;
-      background: var(--mat-sys-tertiary-container);
-      color: var(--mat-sys-on-tertiary-container);
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 24px;
       font-weight: 700;
+      object-fit: cover;
     }
 
     .hours-card {
       max-width: 560px;
       margin: 0 auto;
       border: 1px solid var(--mat-sys-outline-variant);
-      border-radius: 16px;
+      border-radius: var(--ry-radius-lg);
+      box-shadow: var(--ry-shadow-soft);
       overflow: hidden;
     }
 
@@ -430,12 +456,29 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
         font-size: 40px;
         width: 40px;
         height: 40px;
-        color: var(--mat-sys-primary);
+        color: var(--tenant-brand, var(--mat-sys-primary));
       }
     }
 
     .how__arrow {
       color: var(--mat-sys-outline);
+    }
+
+    @media (max-width: 760px) {
+      .brand-showcase__card {
+        min-height: 0;
+        padding: 148px 20px 24px;
+      }
+
+      .brand-showcase__logo {
+        top: 20px;
+        right: 20px;
+        transform: none;
+        width: 112px;
+        height: 112px;
+        border-radius: 20px;
+        padding: 8px;
+      }
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -447,11 +490,6 @@ export class HomePage implements OnInit {
   private readonly seo = inject(SeoService);
 
   protected readonly tenant = this.tenants.currentTenant;
-
-  protected readonly logoTexture = computed(() => {
-    const url = this.tenant()?.logoUrl;
-    return url ? `url("${url}")` : 'none';
-  });
 
   private readonly servicesList = signal<Service[]>([]);
   private readonly professionalsList = signal<Professional[]>([]);

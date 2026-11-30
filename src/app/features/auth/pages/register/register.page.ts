@@ -34,7 +34,14 @@ import { startWith } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../../../core/http/api.service';
 import { AuthService } from '../../../../core/auth/auth.service';
-import { buildWhatsappDeepLink } from '../../../../shared/utils/qr-local';
+import { takeReturnUrl } from '../../../../core/auth/return-url';
+import { buildQrDataUrl, buildWhatsappDeepLink } from '../../../../shared/utils/qr-local';
+import {
+  clearRegisterResume,
+  loadRegisterResume,
+  saveRegisterResume,
+} from '../../../../shared/utils/register-resume';
+import { noDigitsValidator } from '../../../../shared/utils/text-validation';
 
 interface RegisterPayload {
   firstName: string;
@@ -81,20 +88,15 @@ function passwordsMatch(password: AbstractControl): ValidatorFn {
 }
 
 /**
- * Complejidad mínima: al menos una letra y un dígito.
- * Mismo criterio que el backend (`zod`: password must contain letters and digits).
+ * Misma política que el realm de Keycloak (y que el backend): minúscula,
+ * mayúscula, dígito y carácter especial. Evita verificar el WhatsApp con una
+ * contraseña que Keycloak rechazará después con un 400.
  */
 function passwordComplexity(control: AbstractControl): ValidationErrors | null {
   const value = typeof control.value === 'string' ? control.value : '';
   if (!value) return null;
-  return /[a-zA-Z]/.test(value) && /\d/.test(value) ? null : { complexity: true };
-}
-
-/** Los nombres no admiten dígitos. */
-function noDigits(control: AbstractControl): ValidationErrors | null {
-  const value = typeof control.value === 'string' ? control.value : '';
-  if (!value) return null;
-  return /\d/.test(value) ? { noDigits: true } : null;
+  const ok = /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value);
+  return ok ? null : { complexity: true };
 }
 
 /** Los nombres no admiten HTML (evita XSS almacenado en salidas fuera de Angular). */
@@ -155,6 +157,7 @@ export class RegisterPage {
   private readonly registerEmail = signal<string>('');
   private readonly registerPassword = signal<string>('');
   private verificationPollInterval: any;
+  private visibilityHandler: (() => void) | null = null;
   private autoLoginInProgress = false;
   protected readonly countries = signal<{ isoCode: string; name: string; phonecode: string; flag: string }[]>([]);
   protected readonly phoneCode = computed(() => this.countries().find((c) => c.isoCode === this.form.controls.phoneCountry.value)?.phonecode ?? '');
@@ -224,11 +227,11 @@ export class RegisterPage {
   protected readonly form = new FormGroup({
     firstName: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, trimmedLength(2, 60), Validators.maxLength(60), noDigits, noHtml],
+      validators: [Validators.required, trimmedLength(2, 60), Validators.maxLength(60), noDigitsValidator, noHtml],
     }),
     lastName: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, trimmedLength(2, 60), Validators.maxLength(60), noDigits, noHtml],
+      validators: [Validators.required, trimmedLength(2, 60), Validators.maxLength(60), noDigitsValidator, noHtml],
     }),
     phoneCountry: new FormControl('CO', { nonNullable: true }),
     phone: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(7), Validators.pattern(/^[0-9]+$/)] }),
@@ -273,6 +276,18 @@ export class RegisterPage {
 
     // Limpiar polling al destruir el componente.
     this.destroy.onDestroy(() => this.stopVerificationPolling());
+
+    // Si se cerró la pestaña durante la verificación, retomar el mismo pendiente
+    // sin volver a enviar el formulario (evita cooldowns y "número ya asociado").
+    const session = typeof window === 'undefined' ? null : window.sessionStorage;
+    const resume = session ? loadRegisterResume(session) : null;
+    if (resume) {
+      this.verificationToken.set(resume.id);
+      this.code.set(resume.token);
+      this.registerEmail.set(resume.email);
+      this.step.set('code');
+      this.startVerificationPolling();
+    }
   }
 
   protected normalizeFirstName(): void {
@@ -373,26 +388,34 @@ export class RegisterPage {
     };
 
     this.submitting.set(true);
-    this.api.post<{ ok: true; id: string; code: string }>('/public/auth/register', payload).subscribe({
-      next: (res) => void this.onRegistered(res.id, res.code),
-      error: (err: unknown) => {
-        this.submitting.set(false);
-        void this.onError(this.errorCode(err));
-      },
-    });
+    this.api
+      .post<{ ok: true; id: string; verificationToken: string }>('/public/auth/register', payload)
+      .subscribe({
+        next: (res) => void this.onRegistered(res.id, res.verificationToken),
+        error: (err: unknown) => {
+          this.submitting.set(false);
+          void this.onError(this.errorCode(err), this.retryAfterSeconds(err));
+        },
+      });
   }
 
   protected login(): void {
     this.auth.login().subscribe({ error: () => undefined });
   }
 
-  private async onRegistered(id: string, code: string): Promise<void> {
+  private async onRegistered(id: string, verificationToken: string): Promise<void> {
     this.verificationToken.set(id);
-    this.code.set(code);
+    this.code.set(verificationToken);
     this.submitting.set(false);
+    const rawPhone = this.form.getRawValue().phone;
+    this.storeResume(
+      verificationToken,
+      `+${this.phoneCode()}${rawPhone.trim().replace(/^\+/, '')}`,
+    );
     // Si el registro venía verificado por WhatsApp pero no completado, el back
     // lo completa aquí: pasar directo al login automático.
-    if (!code) {
+    if (!verificationToken) {
+      if (typeof window !== 'undefined') clearRegisterResume(window.sessionStorage);
       this.step.set('verified');
       await this.autoLogin();
       return;
@@ -406,9 +429,9 @@ export class RegisterPage {
 
   /**
    * Inicia el polling para detectar cuando el usuario verifica su número por WhatsApp.
-   * Cada 3 segundos consulta el estado del registro pendiente.
+   * Cada segundo consulta el estado del registro pendiente.
    */
-  private startVerificationPolling(): void {
+  protected startVerificationPolling(): void {
     const id = this.verificationToken();
     if (!id) return;
 
@@ -429,6 +452,7 @@ export class RegisterPage {
         );
         if (res?.completed) {
           this.stopVerificationPolling();
+          if (typeof window !== 'undefined') clearRegisterResume(window.sessionStorage);
           this.step.set('verified');
           await this.autoLogin();
           return;
@@ -437,6 +461,7 @@ export class RegisterPage {
           // El registro pendiente ya no existe (TTL o id inválido): volver al
           // formulario (conserva los valores) para reintentar el registro.
           this.stopVerificationPolling();
+          if (typeof window !== 'undefined') clearRegisterResume(window.sessionStorage);
           this.verificationExpired.set(true);
           this.step.set('verified');
           return;
@@ -455,8 +480,14 @@ export class RegisterPage {
       }
     };
 
-    this.verificationPollInterval = setInterval(() => void check(), 3000);
+    this.verificationPollInterval = setInterval(() => void check(), 1000);
     void check();
+
+    // Al volver del chat de WhatsApp el navegador puede tener el intervalo
+    // pausado: comprobar de inmediato también al recuperar la pestaña.
+    this.visibilityHandler = () => void check();
+    document.addEventListener('visibilitychange', this.visibilityHandler);
+    window.addEventListener('pageshow', this.visibilityHandler);
   }
 
   /** Detiene el polling de verificación. */
@@ -464,6 +495,11 @@ export class RegisterPage {
     if (this.verificationPollInterval) {
       clearInterval(this.verificationPollInterval);
       this.verificationPollInterval = null;
+    }
+    if (this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      window.removeEventListener('pageshow', this.visibilityHandler);
+      this.visibilityHandler = null;
     }
     this.verifying.set(false);
   }
@@ -491,7 +527,7 @@ export class RegisterPage {
       if (ok) {
         // No conservar la contraseña en memoria tras iniciar sesión.
         this.registerPassword.set('');
-        await this.router.navigateByUrl('/app', { replaceUrl: true });
+        await this.router.navigateByUrl(takeReturnUrl() ?? '/app', { replaceUrl: true });
         return;
       }
       this.autoLoginFailed.set(true);
@@ -501,7 +537,7 @@ export class RegisterPage {
         await this.delay(1200);
         if (await this.auth.loginWithPassword(email, password)) {
           this.registerPassword.set('');
-          await this.router.navigateByUrl('/app', { replaceUrl: true });
+          await this.router.navigateByUrl(takeReturnUrl() ?? '/app', { replaceUrl: true });
           return;
         }
       } catch {
@@ -514,8 +550,25 @@ export class RegisterPage {
     }
   }
 
+  /** Conserva el token vigente para que el QR siga sirviendo tras recargar. */
+  private storeResume(token: string, phone?: string): void {
+    const session = typeof window === 'undefined' ? null : window.sessionStorage;
+    if (!token || !session) return;
+    const previous = loadRegisterResume(session);
+    saveRegisterResume(
+      {
+        id: this.verificationToken(),
+        token,
+        email: previous?.email ?? this.registerEmail(),
+        phone: phone ?? previous?.phone ?? '',
+      },
+      session,
+    );
+  }
+
   /** Vuelve al formulario cuando el código expiró antes de verificar. */
   protected restartRegistration(): void {
+    if (typeof window !== 'undefined') clearRegisterResume(window.sessionStorage);
     this.verificationExpired.set(false);
     this.autoLoginFailed.set(false);
     this.codeExpired.set(false);
@@ -528,29 +581,6 @@ export class RegisterPage {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  /**
-   * Abre WhatsApp (app móvil o Web) con el mensaje de verificación predefinido
-   * que incluye el código generado por la aplicación. El usuario solo debe
-   * enviarlo desde su número para que la cuenta quede verificada.
-   */
-  protected openWhatsAppVerification(): void {
-    const code = this.code().trim();
-    const message = this.translate.instant('auth.register.whatsapp_verify_message', { code });
-    const encoded = encodeURIComponent(message);
-    const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const url = isMobile
-      ? this.whatsappDeepLink()
-      : `https://web.whatsapp.com/send?phone=${this.whatsappBotPhone}&text=${encoded}&app_absent=1`;
-    // Abrir WhatsApp en una nueva pestaña para no salir del registro.
-    const win = window.open(url, '_blank', 'noopener,noreferrer');
-    if (!win) {
-      // Si el navegador bloqueó el popup, navegar en la misma pestaña como fallback.
-      window.location.href = url;
-    }
-    // Iniciar polling para detectar verificación completada por WhatsApp.
-    void this.startVerificationPolling();
-  }
-
   /** Enlace wa.me con el código de verificación, sin servicios QR de terceros. */
   protected readonly whatsappDeepLink = computed(() => {
     const code = this.code().trim();
@@ -558,15 +588,21 @@ export class RegisterPage {
     return buildWhatsappDeepLink(this.whatsappBotPhone, message);
   });
 
+  /** QR del mismo enlace: en el PC se escanea con la cámara del teléfono. */
+  protected readonly whatsappQr = computed(() => buildQrDataUrl(this.whatsappDeepLink()));
+
   protected async resendCode(): Promise<void> {
     if (this.resendCooldown() > 0) return;
     this.submitting.set(true);
-    this.api.post<{ ok: true; retryAfterSeconds?: number; code?: string }>('/public/auth/resend-code', {
+    this.api.post<{ ok: true; retryAfterSeconds?: number; verificationToken?: string }>('/public/auth/resend-code', {
       id: this.verificationToken(),
     }).subscribe({
       next: (res) => {
         this.submitting.set(false);
-        if (res.code) this.code.set(res.code);
+        if (res.verificationToken) {
+          this.code.set(res.verificationToken);
+          this.storeResume(res.verificationToken);
+        }
         this.codeExpired.set(false);
         void this.startResendCooldown(res.retryAfterSeconds ?? 240);
         this.startVerificationPolling();
@@ -594,14 +630,17 @@ export class RegisterPage {
   protected async confirmChangePhone(newPhone: string): Promise<void> {
     const phone = `+${this.phoneCode()}${newPhone.trim().replace(/^\+/, '')}`;
     this.submitting.set(true);
-    this.api.post<{ ok: true; retryAfterSeconds?: number; code?: string }>('/public/auth/resend-code', {
+    this.api.post<{ ok: true; retryAfterSeconds?: number; verificationToken?: string }>('/public/auth/resend-code', {
       id: this.verificationToken(),
       phone,
     }).subscribe({
       next: (res) => {
         this.submitting.set(false);
         this.changingPhone.set(false);
-        if (res.code) this.code.set(res.code);
+        if (res.verificationToken) {
+          this.code.set(res.verificationToken);
+          this.storeResume(res.verificationToken, phone);
+        }
         this.codeExpired.set(false);
         void this.startResendCooldown(res.retryAfterSeconds ?? 240);
         this.startVerificationPolling();
@@ -627,6 +666,9 @@ export class RegisterPage {
   }
 
   private async onError(code: string, retryAfterSeconds?: number): Promise<void> {
+    // EMAIL_TAKEN/PHONE_TAKEN significan que la cuenta ya fue verificada y creada:
+    // no se puede reintentar el registro ni iniciar sesión con una clave cualquiera
+    // del formulario. El usuario debe entrar con su contraseña real.
     if (code === 'EMAIL_TAKEN') {
       const email = this.form.controls.email;
       email.setErrors({ ...(email.errors ?? {}), taken: true });
@@ -654,7 +696,7 @@ export class RegisterPage {
                   ? 'auth.register.error_no_pending'
                   : 'auth.register.error_generic';
     const messageParams =
-      code === 'CODE_RATE_LIMITED' ? { seconds: Math.ceil((retryAfterSeconds ?? 0) / 60) } : undefined;
+      code === 'CODE_RATE_LIMITED' ? { seconds: Math.ceil((retryAfterSeconds ?? 240) / 60) } : undefined;
 
     const result = await Swal.fire({
       icon: 'error',
@@ -806,8 +848,9 @@ export class RegisterPage {
 
   /** Segundos que el back pide esperar tras un error de rate limit. */
   private retryAfterSeconds(err: unknown): number | undefined {
-    const seconds = (err as { error?: { error?: { retryAfterSeconds?: number } } }).error?.error
-      ?.retryAfterSeconds;
+    const details = (err as { error?: { error?: { details?: { retryAfterSeconds?: number } } } })
+      .error?.error?.details;
+    const seconds = details?.retryAfterSeconds;
     return typeof seconds === 'number' ? seconds : undefined;
   }
 }

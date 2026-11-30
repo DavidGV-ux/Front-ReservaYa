@@ -241,6 +241,8 @@
                       <mat-error>{{ 'auth.register.password_min' | translate }}</mat-error>
                     } @else if (form.controls.password.hasError('maxlength')) {
                       <mat-error>{{ 'auth.register.password_max' | translate }}</mat-error>
+                    } @else if (form.controls.password.hasError('complexity')) {
+                      <mat-error>{{ 'auth.register.password_complexity' | translate }}</mat-error>
                     }
                     <mat-hint>{{ 'auth.register.password_hint' | translate }}</mat-hint>
                   </mat-form-field>
@@ -395,23 +397,30 @@
 
                 <!-- Botón WhatsApp con mensaje predefinido -->
                 <div class="whatsapp-verify">
-                  <button
+                  <a
                     mat-flat-button
                     color="primary"
-                    type="button"
                     class="register-card__submit"
-                    (click)="openWhatsAppVerification()"
+                    [href]="whatsappDeepLink()"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    (click)="startVerificationPolling()"
                   >
                     <mat-icon aria-hidden="true">chat</mat-icon>
                     <span>{{ 'auth.register.whatsapp_verify_button' | translate }}</span>
-                  </button>
+                  </a>
                   <p class="whatsapp-verify__hint">{{ 'auth.register.whatsapp_verify_hint' | translate }}</p>
 
-                  <!-- RY-QR-THIRDPARTY-CODE: sin QR de terceros; el OTP solo viaja a wa.me -->
+                  <!-- RY-QR-THIRDPARTY-CODE: QR generado en el navegador; el token solo viaja a wa.me -->
                   <div class="qr-container">
                     <a [href]="whatsappDeepLink()" target="_blank" rel="noopener noreferrer">
-                      {{ 'auth.register.whatsapp_verify_button' | translate }}
+                      <img
+                        class="whatsapp-qr"
+                        [src]="whatsappQr()"
+                        [alt]="'auth.register.qr_alt' | translate"
+                      />
                     </a>
+                    <p class="qr-hint">{{ 'auth.register.qr_hint' | translate }}</p>
                   </div>
                 </div>
 

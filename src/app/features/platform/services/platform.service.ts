@@ -51,7 +51,19 @@ export interface UserProfile {
   city: string;
   name?: string;
   email?: string;
+  phoneVerified?: boolean;
   inviteSentAt?: string;
+}
+
+export interface ProfessionalInvitation {
+  id: string;
+  tenantId: string;
+  businessName: string;
+  email: string;
+  name: string;
+  title?: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAt: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -110,6 +122,7 @@ export class PlatformService {
     currency?: 'COP' | 'USD';
     phone?: string;
     address?: string;
+    legal?: { privacy: boolean; terms: boolean; version: string };
     settings?: {
       upfrontPercent?: number;
       cancellationToleranceHours?: number;
@@ -125,32 +138,63 @@ export class PlatformService {
     return this.api.post<OnboardTenantResult>('/onboarding/tenants', payload);
   }
 
-  inviteProfessional(
+  createProfessional(
     tenantId: string,
     payload: {
       name: string;
+      lastName: string;
       email: string;
+      phone: string;
       title?: string;
       serviceIds: string[];
       weeklySchedule?: Record<string, Array<{ start: string; end: string }>>;
     },
   ): Observable<{
     professional: { id: string; tenantId: string; name: string; keycloakUserId: string };
-    linkedExistingAccount: boolean;
-    temporaryPassword?: string;
+    temporaryPassword: string;
   }> {
     if (environment.useMockBackend) {
       return of({
         professional: {
           id: `pr_${tenantId}_${payload.email.replace(/[^a-z0-9]/gi, '')}`,
           tenantId,
-          name: payload.name,
+          name: `${payload.name} ${payload.lastName}`,
           keycloakUserId: `kc_${payload.email.replace(/[^a-z0-9]/gi, '')}`,
         },
-        linkedExistingAccount: false,
+        temporaryPassword: 'temp-mock',
       });
     }
+    return this.api.post(`/owner/${tenantId}/professionals/create`, payload, tenantId);
+  }
+
+  inviteProfessional(
+    tenantId: string,
+    payload: {
+      email: string;
+      title?: string;
+      serviceIds: string[];
+      weeklySchedule?: Record<string, Array<{ start: string; end: string }>>;
+    },
+  ): Observable<{
+    invitation: { id: string; status: 'pending' };
+    name: string;
+  }> {
+    if (environment.useMockBackend) {
+      return of({ invitation: { id: 'inv-mock', status: 'pending' }, name: payload.email });
+    }
     return this.api.post(`/owner/${tenantId}/professionals/invite`, payload, tenantId);
+  }
+
+  /** Bandeja de invitaciones a ser profesional de un negocio. */
+  invitations(): Observable<ProfessionalInvitation[]> {
+    if (environment.useMockBackend) return of([]);
+    return this.api
+      .get<{ invitations: ProfessionalInvitation[] }>('/me/invitations')
+      .pipe(map((r) => r.invitations));
+  }
+
+  respondInvitation(id: string, accept: boolean): Observable<{ tenantId: string; status: string }> {
+    return this.api.post(`/me/invitations/${encodeURIComponent(id)}/respond`, { accept });
   }
 
   /** Perfil complementario del usuario (teléfono + ciudad), usado por WhatsApp. */
@@ -159,12 +203,35 @@ export class PlatformService {
     return this.api.get<{ profile: UserProfile | null }>('/me/profile').pipe(map((r) => r.profile ?? null));
   }
 
-  saveMeProfile(payload: { phone: string; city: string }): Observable<UserProfile> {
+  saveMeProfile(payload: {
+    phone: string;
+    city?: string;
+    name?: string;
+    email?: string;
+  }): Observable<UserProfile> {
     if (environment.useMockBackend) {
-      return of({ phone: payload.phone, city: payload.city });
+      return of({ phone: payload.phone, city: payload.city ?? '' });
     }
     return this.api
       .put<{ profile: UserProfile }>('/me/profile', payload)
       .pipe(map((r) => r.profile));
+  }
+
+  /** Inicia el cambio de número: el código viaja solo por WhatsApp. */
+  startPhoneChange(phone: string): Observable<{ id: string; verificationToken: string }> {
+    return this.api.post('/me/profile/phone/change', { phone });
+  }
+
+  resendPhoneChange(id: string, phone?: string): Observable<{ id: string; verificationToken: string }> {
+    return this.api.post('/me/profile/phone/resend', { id, ...(phone ? { phone } : {}) });
+  }
+
+  phoneChangeStatus(id: string): Observable<{
+    verified: boolean;
+    completed: boolean;
+    expired: boolean;
+    codeExpired: boolean;
+  }> {
+    return this.api.get(`/me/profile/phone/status/${encodeURIComponent(id)}`);
   }
 }

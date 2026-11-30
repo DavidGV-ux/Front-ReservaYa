@@ -10,12 +10,13 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { TranslatePipe } from '@ngx-translate/core';
 import { AuthService } from '../../core/auth/auth.service';
-import { BUSINESS_ROLES, bestBusinessRole, type BusinessRole } from '../../core/auth/roles';
+import { BUSINESS_ROLES, USER_ROLES, bestBusinessRole, type BusinessRole } from '../../core/auth/roles';
 import { LocaleSwitcher } from '../../shared/components/locale-switcher/locale-switcher.component';
 import { DashboardService } from '../../features/dashboard/services/dashboard.service';
+import { PlatformService } from '../../features/platform/services/platform.service';
 import { TenantMembership } from '../../core/http/api-mappers';
 
-type PanelId = 'owner' | 'professional' | 'client' | 'admin';
+type PanelId = 'home' | 'owner' | 'professional' | 'client' | 'admin';
 
 interface MenuLink {
   label: string;
@@ -46,6 +47,19 @@ interface MenuLink {
           <span class="shell__name">ReservaYa</span>
         </a>
         <mat-nav-list class="shell__menu">
+          <div class="shell__group">{{ 'dashboard.switch_panel' | translate }}</div>
+          @for (link of availablePanels(); track link.route) {
+            <a
+              mat-list-item
+              [routerLink]="link.route"
+              routerLinkActive="shell__active"
+              [routerLinkActiveOptions]="{ exact: true }"
+            >
+              <mat-icon matListItemIcon>{{ link.icon }}</mat-icon>
+              <span matListItemTitle>{{ link.label | translate }}</span>
+            </a>
+          }
+          <div class="shell__group">{{ 'dashboard.sections' | translate }}</div>
           @for (link of visibleLinks(); track link.route) {
             <a
               mat-list-item
@@ -69,9 +83,11 @@ interface MenuLink {
 
       <mat-sidenav-content class="shell__content">
         <mat-toolbar class="shell__toolbar">
-          <span class="shell__role">
-            {{ roleLabel() | translate }}
-          </span>
+          @if (panel() !== 'home') {
+            <span class="shell__role">
+              {{ roleLabel() | translate }}
+            </span>
+          }
 
           @if (isBusinessPanel()) {
             @if (allBusinesses().length > 1) {
@@ -82,12 +98,17 @@ interface MenuLink {
               </button>
               <mat-menu #bizMenu="matMenu" xPosition="after">
                 @for (biz of allBusinesses(); track biz.tenantId) {
-                  <button mat-menu-item (click)="switchTenant(biz)">
+                  <button mat-menu-item [disabled]="biz.status !== 'active'" (click)="switchTenant(biz)">
                     <mat-icon>
                       {{ biz.tenantId === activeBusiness()?.tenantId ? 'check' : 'storefront' }}
                     </mat-icon>
                     <span>{{ biz.name }}</span>
                     <span class="shell__biz-role">{{ ('dashboard.business_role_' + biz.role) | translate }}</span>
+                    @if (biz.status && biz.status !== 'active') {
+                      <span class="shell__biz-status">
+                        {{ ('dashboard.business_status_' + biz.status) | translate }}
+                      </span>
+                    }
                   </button>
                 }
               </mat-menu>
@@ -105,13 +126,22 @@ interface MenuLink {
             <span>{{ 'common.back_home' | translate }}</span>
           </button>
           <app-locale-switcher />
-          <button mat-icon-button [matMenuTriggerFor]="userMenu" aria-label="Usuario">
-            <mat-icon>account_circle</mat-icon>
+          <button
+            mat-icon-button
+            [matMenuTriggerFor]="userMenu"
+            class="shell__avatar"
+            [attr.aria-label]="'account.title' | translate"
+          >
+            <span class="shell__avatar-circle">{{ initials() }}</span>
           </button>
           <mat-menu #userMenu="matMenu" xPosition="before">
             <button mat-menu-item disabled>
               <mat-icon>person</mat-icon>
-              <span>{{ displayName() ?? 'user@reserwaya.io' }}</span>
+              <span>{{ displayName() ?? userEmail() ?? 'ReservaYa' }}</span>
+            </button>
+            <button mat-menu-item routerLink="/cuenta">
+              <mat-icon>manage_accounts</mat-icon>
+              <span>{{ 'account.title' | translate }}</span>
             </button>
             <button mat-menu-item (click)="logout()">
               <mat-icon>logout</mat-icon>
@@ -167,6 +197,15 @@ interface MenuLink {
     .shell__menu {
       flex: 1;
       padding-top: 8px;
+    }
+
+    .shell__group {
+      padding: 12px 16px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--mat-sys-on-surface-variant);
     }
 
     .shell__active {
@@ -235,8 +274,28 @@ interface MenuLink {
       opacity: 0.6;
     }
 
+    .shell__biz-status {
+      margin-left: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--mat-sys-error);
+    }
+
     .shell__spacer {
       flex: 1;
+    }
+
+    .shell__avatar-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
     }
 
     .shell__page {
@@ -252,16 +311,52 @@ interface MenuLink {
 export class DashboardLayout implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly dashboard = inject(DashboardService);
+  private readonly platform = inject(PlatformService);
   private readonly router = inject(Router);
   private readonly destroy = inject(DestroyRef);
 
   protected readonly displayName = computed(() => this.auth.session().name);
+  protected readonly userEmail = computed(() => this.auth.session().email);
+  protected readonly initials = computed(() => {
+    const source = this.displayName() ?? this.userEmail() ?? '?';
+    const parts = source.split(/[\s@._-]+/).filter(Boolean);
+    return parts.slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
+  });
 
   protected readonly allBusinesses = signal<TenantMembership[]>([]);
   protected readonly activeBusiness = signal<TenantMembership | null>(null);
-  protected readonly panel = signal<PanelId>('client');
+  private readonly memberships = signal<TenantMembership[]>([]);
+  protected readonly panel = signal<PanelId>('home');
 
-  protected readonly visibleLinks = computed<MenuLink[]>(() => MENU[this.panel()]);
+  protected readonly availablePanels = computed<MenuLink[]>(() => {
+    const roles = this.auth.session().roles;
+    const memberships = this.memberships().filter((b) => (b.status ?? 'active') === 'active');
+    const panels: MenuLink[] = [];
+    if (this.panel() !== 'admin' && roles.includes(USER_ROLES.ADMIN)) {
+      panels.push({ label: 'dashboard.panel_admin', route: '/app/admin', icon: 'admin_panel_settings' });
+    }
+    if (
+      this.panel() !== 'owner' &&
+      (roles.includes(USER_ROLES.OWNER) || memberships.some((b) => b.roles?.includes('owner')))
+    ) {
+      panels.push({ label: 'dashboard.panel_owner', route: '/app/owner', icon: 'storefront' });
+    }
+    if (
+      this.panel() !== 'professional' &&
+      (roles.includes(USER_ROLES.PROFESSIONAL) || memberships.some((b) => b.roles?.includes('professional')))
+    ) {
+      panels.push({ label: 'dashboard.panel_professional', route: '/app/professional', icon: 'schedule' });
+    }
+    if (this.panel() !== 'client') {
+      panels.push({ label: 'dashboard.panel_client', route: '/app/client', icon: 'event_note' });
+    }
+    return panels;
+  });
+
+  protected readonly visibleLinks = computed<MenuLink[]>(() => [
+    ...MENU[this.panel()],
+    ...COMMON_MENU,
+  ]);
   protected readonly roleLabel = computed(() => {
     switch (this.panel()) {
       case 'admin':
@@ -287,6 +382,16 @@ export class DashboardLayout implements OnInit {
       .subscribe((e) => this.syncPanel(e.urlAfterRedirects));
     this.syncPanel(this.router.url);
     this.loadPanelTenants();
+    this.requirePhoneVerification();
+  }
+
+  /** Un profesional con teléfono pendiente no entra al panel hasta verificarlo por WhatsApp. */
+  private requirePhoneVerification(): void {
+    this.platform.meProfile().subscribe((profile) => {
+      if (profile?.phone && profile.phoneVerified !== true) {
+        void this.router.navigate(['/cuenta'], { queryParams: { verify: 1 } });
+      }
+    });
   }
 
   /**
@@ -295,33 +400,38 @@ export class DashboardLayout implements OnInit {
    * trabaja; cliente/admin → sin desplegable (el panel de cliente es global).
    */
   private loadPanelTenants(): void {
-    const panel = this.panel();
-    if (panel === 'owner') {
-      this.dashboard.myTenants('owner').subscribe((list) => this.applyTenants(list));
-    } else if (panel === 'professional') {
-      this.dashboard.myTenants('professional').subscribe((list) => this.applyTenants(list));
-    } else {
-      this.applyTenants([]);
-    }
+    this.dashboard.myTenants().subscribe((list) => this.applyTenants(list));
   }
 
   private applyTenants(list: TenantMembership[]): void {
-    this.allBusinesses.set(list);
+    this.memberships.set(list);
+    const panel = this.panel();
+    const forPanel =
+      panel === 'owner'
+        ? list.filter((b) => b.roles.includes('owner'))
+        : panel === 'professional'
+          ? list.filter((b) => b.roles.includes('professional'))
+          : [];
+    this.allBusinesses.set(forPanel);
     const stored = this.dashboard.storedActiveTenant();
+    const active = forPanel.filter((b) => (b.status ?? 'active') === 'active');
     this.activeBusiness.set(
-      list.find((b) => b.tenantId === stored) ?? list[0] ?? null,
+      active.find((b) => b.tenantId === stored) ?? active[0] ?? null,
     );
   }
 
   private syncPanel(url: string): void {
+    const path = url.split('?')[0];
     const next =
-      url.startsWith('/app/owner')
-        ? 'owner'
-        : url.startsWith('/app/professional')
-          ? 'professional'
-          : url.startsWith('/app/admin')
-            ? 'admin'
-            : 'client';
+      path === '/app' || path === '/app/'
+        ? 'home'
+        : path.startsWith('/app/owner')
+          ? 'owner'
+          : path.startsWith('/app/professional')
+            ? 'professional'
+            : path.startsWith('/app/admin')
+              ? 'admin'
+              : 'client';
     if (next !== this.panel()) {
       this.panel.set(next);
       this.loadPanelTenants();
@@ -355,11 +465,13 @@ function defaultRouteFor(role: BusinessRole): string {
 }
 
 const MENU: Record<PanelId, MenuLink[]> = {
+  home: [],
   owner: [
     { label: 'dashboard.menu_overview', route: '/app/owner', icon: 'dashboard' },
     { label: 'dashboard.menu_personalization', route: '/app/owner/personalizacion', icon: 'palette' },
     { label: 'dashboard.menu_appointments', route: '/app/owner/citas', icon: 'event_note' },
     { label: 'dashboard.menu_payments', route: '/app/owner/pagos', icon: 'payments' },
+    { label: 'dashboard.menu_refunds', route: '/app/owner/refunds', icon: 'account_balance_wallet' },
     { label: 'dashboard.menu_services', route: '/app/owner/services', icon: 'content_cut' },
     { label: 'dashboard.menu_professionals', route: '/app/owner/professionals', icon: 'groups' },
     { label: 'dashboard.menu_reports', route: '/app/owner/reports', icon: 'assessment' },
@@ -376,3 +488,9 @@ const MENU: Record<PanelId, MenuLink[]> = {
     { label: 'dashboard.menu_tenants', route: '/app/admin', icon: 'storefront' },
   ],
 };
+
+/** Acciones disponibles para cualquier perfil autenticado. */
+const COMMON_MENU: MenuLink[] = [
+  { label: 'inbox.title', route: '/app/invitaciones', icon: 'mail' },
+  { label: 'landing.cta_own_business', route: '/crear-negocio', icon: 'add_business' },
+];

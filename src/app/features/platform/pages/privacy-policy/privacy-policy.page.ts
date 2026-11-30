@@ -32,8 +32,7 @@ import { SeoService } from '../../../../core/seo/seo.service';
           para escalar a otros países (arquitectura tenant-aware, campo de región por tenant). Por eso la
           política combina dos marcos:
         </p>
-        <!-- Enfocable para poder desplazar la tabla con el teclado en pantallas angostas. -->
-        <div class="legal__table-wrap" tabindex="0" role="region" aria-label="Marcos normativos aplicables a la plataforma">
+        <div class="legal__table-wrap">
           <table>
             <caption>Marcos normativos aplicables a la plataforma</caption>
             <thead>
@@ -291,8 +290,7 @@ import { SeoService } from '../../../../core/seo/seo.service';
       font-size: 14px;
       line-height: 1.6;
     }
-    .legal__meta a,
-    .legal__body a {
+    .legal__meta a {
       color: var(--mat-sys-primary);
     }
     .legal__body h2 {
@@ -338,10 +336,6 @@ import { SeoService } from '../../../../core/seo/seo.service';
       margin: 0 0 16px;
       border: 1px solid var(--mat-sys-outline-variant);
       border-radius: 14px;
-    }
-    .legal__table-wrap:focus-visible {
-      outline: 2px solid var(--mat-sys-primary);
-      outline-offset: 2px;
     }
     .legal__table-wrap table {
       width: 100%;

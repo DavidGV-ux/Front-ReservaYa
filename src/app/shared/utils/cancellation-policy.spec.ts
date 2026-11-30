@@ -57,8 +57,8 @@ describe('estimateCancellation', () => {
     expect(e.refundAmount).toBe(0);
   });
 
-  it('owner: reembolso completo aunque falte poco', () => {
-    const e = estimateCancellation(appt({ startTime: hoursFromNow(1) }), tenant, 'owner', NOW);
+  it('negocio: reembolso completo aunque falte poco', () => {
+    const e = estimateCancellation(appt({ startTime: hoursFromNow(1) }), tenant, 'business', NOW);
     expect(e.policy).toBe('tenant_cancelled');
     expect(e.refundAmount).toBe(30_000);
   });
@@ -83,20 +83,20 @@ describe('estimateCancellation', () => {
 });
 
 describe('buildMockCancellation', () => {
-  it('marca el reembolso como pendiente cuando hay monto', () => {
+  it('registra quién cancela, el motivo y el reembolso estimado', () => {
     const e = estimateCancellation(appt(), tenant, 'client', NOW);
     const c = buildMockCancellation(e, 'client', 'viaje', NOW);
     expect(c).toMatchObject({
-      requestedBy: 'client',
-      policyApplied: 'client_within_window',
+      by: 'client',
       refundAmount: 30_000,
-      refundStatus: 'pending',
+      processingFee: 0,
+      at: NOW.toISOString(),
       reason: 'viaje',
     });
   });
 
-  it('marca not_applicable cuando no hay reembolso', () => {
+  it('deja el reembolso en cero cuando no hay anticipo', () => {
     const e = estimateCancellation(appt({ startTime: hoursFromNow(2) }), tenant, 'client', NOW);
-    expect(buildMockCancellation(e, 'client', undefined, NOW).refundStatus).toBe('not_applicable');
+    expect(buildMockCancellation(e, 'client', undefined, NOW).refundAmount).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
-import { of, Observable } from 'rxjs';
+import { map, of, Observable } from 'rxjs';
+import { mapProfessional, mapService } from '../../../core/http/api-mappers';
 import { environment } from '../../../core/config/environment';
 import { ApiService } from '../../../core/http/api.service';
 import { MOCK_PROFESSIONALS, MOCK_SERVICES } from '../../../shared/mocks/tenant.mock';
@@ -13,14 +14,18 @@ export class PortalDataService {
     if (environment.useMockBackend) {
       return of(MOCK_SERVICES.filter((s) => s.tenantId === tenantId && s.active));
     }
-    return this.api.get<Service[]>(`/public/${tenantId}/services`);
+    return this.api
+      .get<Service[]>(`/public/${tenantId}/services`)
+      .pipe(map((list) => list.map(mapService)));
   }
 
   professionals(tenantId: string): Observable<Professional[]> {
     if (environment.useMockBackend) {
       return of(MOCK_PROFESSIONALS.filter((p) => p.tenantId === tenantId && p.active));
     }
-    return this.api.get<Professional[]>(`/public/${tenantId}/professionals`);
+    return this.api
+      .get<Professional[]>(`/public/${tenantId}/professionals`)
+      .pipe(map((list) => list.map(mapProfessional)));
   }
 
   professionalsForService(tenantId: string, serviceId: string): Observable<Professional[]> {
@@ -31,8 +36,10 @@ export class PortalDataService {
         ),
       );
     }
-    return this.api.get<Professional[]>(
-      `/public/${tenantId}/professionals?serviceId=${encodeURIComponent(serviceId)}`,
-    );
+    return this.api
+      .get<Professional[]>(
+        `/public/${tenantId}/professionals?serviceId=${encodeURIComponent(serviceId)}`,
+      )
+      .pipe(map((list) => list.map(mapProfessional)));
   }
 }

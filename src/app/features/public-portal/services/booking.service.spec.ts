@@ -97,9 +97,10 @@ describe('BookingService contra la API real', () => {
   });
 
   it('el dueño y el profesional cancelan por sus propias rutas', async () => {
-    for (const by of ['owner', 'professional'] as const) {
+    for (const by of ['business', 'professional'] as const) {
       const result = firstValueFrom(service.cancel(backendAppointment() as never, by));
-      const req = http.expectOne(`/api/${by}/tenant-1/appointments/appt-1/cancel`);
+      const route = by === 'business' ? 'owner' : by;
+      const req = http.expectOne(`/api/${route}/tenant-1/appointments/appt-1/cancel`);
       expect(req.request.headers.get('x-tenant-id')).toBe(TENANT_ID);
       expect(req.request.body).toEqual({});
       req.flush(backendAppointment({ status: 'cancelled' }));

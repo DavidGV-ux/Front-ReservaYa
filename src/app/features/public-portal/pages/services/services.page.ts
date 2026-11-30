@@ -11,6 +11,7 @@ import { TenantService, tenantSlugFromSnapshot } from '../../services/tenant.ser
 import { PortalDataService } from '../../services/portal-data.service';
 import { Professional, Service } from '../../../../shared/models/domain.model';
 import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
+import { ServicePhotosCarousel } from '../../../../shared/components/service-photos-carousel/service-photos-carousel.component';
 
 @Component({
   selector: 'app-services-page',
@@ -23,6 +24,7 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
     MatIconModule,
     TranslatePipe,
     MoneyPipe,
+    ServicePhotosCarousel,
   ],
   template: `
     <div class="services-page">
@@ -47,6 +49,7 @@ import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
       <div class="services-page__grid">
         @for (service of filteredServices(); track service.id) {
           <mat-card class="service">
+            <app-service-photos-carousel [photos]="service.photos ?? []" [alt]="service.name" />
             <div class="service__body">
               <h3>{{ service.name }}</h3>
               <p>{{ service.description }}</p>

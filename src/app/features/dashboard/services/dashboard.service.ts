@@ -6,6 +6,8 @@ import {
   BackendTenant,
   BackendAppointment,
   mapAppointment,
+  mapProfessional,
+  mapService,
   mapTenant,
   TenantMembership,
 } from '../../../core/http/api-mappers';
@@ -52,13 +54,76 @@ export interface OwnerAppointmentsResult {
   rows: OwnerAppointmentRow[];
 }
 
+export interface RefundEvidence {
+  name: string;
+  contentType: string;
+  dataUrl: string;
+  size: number;
+  uploadedBy: 'client' | 'owner';
+  createdAt: string;
+}
+
+export interface RefundCase {
+  id: string;
+  tenantId: string;
+  appointmentId: string;
+  category: 'cancellation' | 'study';
+  status: 'pending' | 'approved' | 'refunded' | 'rejected';
+  amount: number;
+  currency: string;
+  reason?: string;
+  clientMessage?: string;
+  ownerResponse?: string;
+  evidence: RefundEvidence[];
+  client: { name: string; email?: string; phone?: string };
+  serviceName: string;
+  startTime: string;
+  paymentReference?: string;
+  adminNote?: string;
+  refundReference?: string;
+  decidedAt?: string;
+  createdAt: string;
+  bankAccountLast4?: string;
+  bank?: { bankName: string; accountNumber: string };
+}
+
+export interface RefundCasePayload {
+  reason?: string;
+  message?: string;
+  destination?: 'original' | 'bank';
+  evidence?: Array<{ name: string; contentType: string; dataUrl: string }>;
+  bank?: { bankName: string; accountNumber: string };
+}
+
 export interface AdminTenantRow {
+  tenantId: string;
   slug: string;
   name: string;
   country: string;
   plan: string;
   commission: number;
   status: 'active' | 'suspended';
+  bankName: string | null;
+  bankAccount: string | null;
+  bankAccountLast4: string | null;
+}
+
+export interface AdminTenantTransactions {
+  tenant: { name: string };
+  rows: LedgerEntry[];
+}
+
+export interface SettlementRow {
+  tenantId: string;
+  slug: string;
+  name: string;
+  currency: string;
+  completedAppointments: number;
+  approvedTransactions: number;
+  income: number;
+  refunds: number;
+  net: number;
+  reasons: string[];
 }
 
 interface BackendOwnerOverview {
@@ -129,6 +194,22 @@ export class DashboardService {
 
   invalidateTenants(): void {
     this.tenantsCache.clear();
+  }
+
+  requestTenantLifecycle(tenantId: string, action: 'archive' | 'delete'): Observable<void> {
+    return this.api.post<void>(`/owner/${tenantId}/lifecycle`, { action }, tenantId).pipe(
+      tap(() => this.invalidateTenants()),
+    );
+  }
+
+  confirmTenantLifecycle(tenantId: string, token: string): Observable<{ status: 'archived' | 'deleted' }> {
+    return this.api
+      .post<{ status: 'archived' | 'deleted' }>(
+        `/owner/${tenantId}/lifecycle/confirm`,
+        { token },
+        tenantId,
+      )
+      .pipe(tap(() => this.invalidateTenants()));
   }
 
   storedOwnerTenant(): string | null {
@@ -261,12 +342,13 @@ export class DashboardService {
       .pipe(map((list) => list.map(mapAppointment)));
   }
 
-  ownerOverview(tenantId: string): Observable<OwnerOverview> {
+  ownerOverview(tenantId: string, from?: string, to?: string): Observable<OwnerOverview> {
     if (environment.useMockBackend) {
       return of(this.mockOverview());
     }
+    const qs = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
     return this.api
-      .get<BackendOwnerOverview>(`/owner/${tenantId}/overview`, tenantId)
+      .get<BackendOwnerOverview>(`/owner/${tenantId}/overview${qs}`, tenantId)
       .pipe(
         map((o) => ({
           tenant: mapTenant(o.tenant),
@@ -283,16 +365,12 @@ export class DashboardService {
       );
   }
 
-  /**
-   * Reporte de ingresos, comisión y reembolsos del owner para un rango de días.
-   * Usa `GET /owner/:tenantId/reports`, que calcula con todos los asientos del ledger
-   * del rango en la zona horaria del negocio (los días viajan como YYYY-MM-DD).
-   */
+  /** Reporte de ingresos, comisión y reembolsos del owner para un rango de días. */
   ownerReport(tenantId: string, from: Date, to: Date): Observable<OwnerReport> {
     if (environment.useMockBackend) {
       return of(
         buildOwnerReport({
-          movements: this.mockLedger(),
+          movements: this.mockOverview().movements,
           appointments: MOCK_APPOINTMENTS,
           from,
           to,
@@ -344,14 +422,38 @@ export class DashboardService {
       .pipe(map(mapTenant));
   }
 
+  updateOwnerSettings(
+    tenantId: string,
+    version: number,
+    bankName: string,
+    bankAccount: string,
+  ): Observable<Tenant> {
+    if (environment.useMockBackend) {
+      return of({
+        ...MOCK_TENANT,
+        version: version + 1,
+        settings: { ...MOCK_TENANT.settings, bankName, bankAccount },
+      });
+    }
+    return this.api
+      .patch<BackendTenant>(
+        `/owner/${tenantId}/settings`,
+        { version, bankName, bankAccount },
+        tenantId,
+      )
+      .pipe(map(mapTenant));
+  }
+
   ownerServices(tenantId: string): Observable<Service[]> {
     if (environment.useMockBackend) {
       return of(MOCK_SERVICES);
     }
-    return this.api.get<Service[]>(`/owner/${tenantId}/services`, tenantId);
+    return this.api
+      .get<Service[]>(`/owner/${tenantId}/services`, tenantId)
+      .pipe(map((list) => list.map(mapService)));
   }
 
-  ownerAppointments(tenantId: string): Observable<OwnerAppointmentsResult> {
+  ownerAppointments(tenantId: string, from?: string, to?: string): Observable<OwnerAppointmentsResult> {
     if (environment.useMockBackend) {
       const rows = MOCK_APPOINTMENTS.map((a): OwnerAppointmentRow => {
         const advanceAmount =
@@ -367,7 +469,8 @@ export class DashboardService {
       });
       return of({ tenant: MOCK_TENANT, rows });
     }
-    return this.api.get<BackendOwnerAppointmentsResult>(`/owner/${tenantId}/appointments`, tenantId).pipe(
+    const qs = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
+    return this.api.get<BackendOwnerAppointmentsResult>(`/owner/${tenantId}/appointments${qs}`, tenantId).pipe(
       map((r) => ({
         tenant: mapTenant(r.tenant),
         rows: r.rows.map((row) => ({
@@ -444,14 +547,48 @@ export class DashboardService {
       return of(MOCK_PROFESSIONALS);
     }
     const qs = serviceId ? `?serviceId=${encodeURIComponent(serviceId)}` : '';
-    return this.api.get<Professional[]>(`/owner/${tenantId}/professionals${qs}`, tenantId);
+    return this.api
+      .get<Professional[]>(`/owner/${tenantId}/professionals${qs}`, tenantId)
+      .pipe(map((list) => list.map(mapProfessional)));
+  }
+
+  uploadProfessionalPhoto(
+    tenantId: string,
+    professionalId: string,
+    version: number,
+    image: string,
+  ): Observable<Professional> {
+    if (environment.useMockBackend) {
+      return of({ ...MOCK_PROFESSIONALS[0], avatarUrl: image, version: version + 1 } as Professional);
+    }
+    return this.api.put<Professional>(
+      `/owner/${tenantId}/professionals/${professionalId}/photo`,
+      { version, image },
+      tenantId,
+    ).pipe(map(mapProfessional));
+  }
+
+  removeProfessionalPhoto(
+    tenantId: string,
+    professionalId: string,
+    version: number,
+  ): Observable<Professional> {
+    if (environment.useMockBackend) {
+      return of({ ...MOCK_PROFESSIONALS[0], avatarUrl: undefined, version: version + 1 } as Professional);
+    }
+    return this.api
+      .delete<Professional>(
+        `/owner/${tenantId}/professionals/${professionalId}/photo?version=${version}`,
+        tenantId,
+      )
+      .pipe(map(mapProfessional));
   }
 
   updateProfessional(
     tenantId: string,
     professionalId: string,
     version: number,
-    patch: Partial<Pick<Professional, 'name' | 'title' | 'avatarUrl' | 'serviceIds' | 'schedule'>>,
+    patch: Partial<Pick<Professional, 'name' | 'title' | 'avatarUrl' | 'serviceIds' | 'schedule' | 'active'>>,
   ): Observable<Professional> {
     if (environment.useMockBackend) {
       return of({
@@ -463,6 +600,13 @@ export class DashboardService {
     return this.api.patch<Professional>(
       `/owner/${tenantId}/professionals/${professionalId}`,
       { version, patch },
+      tenantId,
+    );
+  }
+
+  deleteProfessional(tenantId: string, professionalId: string, version: number): Observable<void> {
+    return this.api.delete<void>(
+      `/owner/${tenantId}/professionals/${professionalId}?version=${version}`,
       tenantId,
     );
   }
@@ -491,7 +635,45 @@ export class DashboardService {
       };
       return of(service);
     }
-    return this.api.post<Service>(`/owner/${tenantId}/services`, payload, tenantId);
+    return this.api
+      .post<Service>(`/owner/${tenantId}/services`, payload, tenantId)
+      .pipe(map(mapService));
+  }
+
+  uploadServicePhoto(
+    tenantId: string,
+    serviceId: string,
+    version: number,
+    slot: number,
+    image: string,
+  ): Observable<Service> {
+    if (environment.useMockBackend) {
+      return of({ ...MOCK_SERVICES[0], version: version + 1 } as Service);
+    }
+    return this.api
+      .put<Service>(
+        `/owner/${tenantId}/services/${serviceId}/photos/${slot}`,
+        { version, image },
+        tenantId,
+      )
+      .pipe(map(mapService));
+  }
+
+  removeServicePhoto(
+    tenantId: string,
+    serviceId: string,
+    version: number,
+    slot: number,
+  ): Observable<Service> {
+    if (environment.useMockBackend) {
+      return of({ ...MOCK_SERVICES[0], version: version + 1 } as Service);
+    }
+    return this.api
+      .delete<Service>(
+        `/owner/${tenantId}/services/${serviceId}/photos/${slot}?version=${version}`,
+        tenantId,
+      )
+      .pipe(map(mapService));
   }
 
   clientAppointments(tenantId: string): Observable<Appointment[]> {
@@ -529,59 +711,115 @@ export class DashboardService {
     if (environment.useMockBackend) {
       return of([
         {
+          tenantId: 'barber-estilo',
           slug: 'barber-estilo',
           name: 'Barber Estilo',
           country: 'CO',
           plan: 'Básico',
           commission: 5,
           status: 'active',
+          bankName: 'Bancolombia',
+          bankAccount: '1234567890',
+          bankAccountLast4: '7890',
         },
         {
+          tenantId: 'clinica-vida',
           slug: 'clinica-vida',
           name: 'Clínica Vida',
           country: 'US',
           plan: 'Pro',
           commission: 3,
           status: 'active',
+          bankName: null,
+          bankAccount: null,
+          bankAccountLast4: null,
         },
       ]);
     }
     return this.api.get<AdminTenantRow[]>('/admin/tenants');
   }
 
-  /** Asientos de ejemplo con la misma forma que genera payments-rules del back. */
-  private mockLedger(): LedgerEntry[] {
-    return MOCK_APPOINTMENTS.filter((a) => a.paymentStatus === 'approved').flatMap((a, i) => {
-      const gross = a.serviceSnapshot.price * (MOCK_TENANT.settings.upfrontPercent / 100);
-      const commission = Math.round(gross * a.commissionRateSnapshot * 100) / 100;
-      const common = {
-        tenantId: a.tenantId,
-        transactionId: `pay_${String(i).padStart(3, '0')}`,
-        appointmentId: a.id,
-        currency: MOCK_TENANT.currency,
-        commissionRateSnapshot: a.commissionRateSnapshot,
-        status: 'posted' as const,
-        timestamp: a.startTime,
-      };
-      return [
-        {
-          ...common,
-          id: `led_${i}_in`,
-          type: 'payment_approved' as const,
-          account: 'tenant_balance' as const,
-          direction: 'credit' as const,
-          amount: Math.round((gross - commission) * 100) / 100,
-        },
-        {
-          ...common,
-          id: `led_${i}_fee`,
-          type: 'platform_commission' as const,
-          account: 'platform_revenue' as const,
-          direction: 'credit' as const,
-          amount: commission,
-        },
-      ];
-    });
+  adminSettlements(from?: string, to?: string): Observable<SettlementRow[]> {
+    const query = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
+    if (environment.useMockBackend) return of([]);
+    return this.api.get<SettlementRow[]>(`/admin/settlements${query}`);
+  }
+
+  downloadSettlementsCsv(from?: string, to?: string): Observable<Blob> {
+    const query = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
+    return this.api.download(`/admin/settlements.csv${query}`);
+  }
+
+  adminTenantTransactions(
+    tenantId: string,
+    from?: string,
+    to?: string,
+  ): Observable<AdminTenantTransactions> {
+    const query = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
+    if (environment.useMockBackend) return of({ tenant: { name: '' }, rows: [] });
+    return this.api.get<AdminTenantTransactions>(`/admin/tenants/${tenantId}/transactions${query}`);
+  }
+
+  createStudyRefund(
+    tenantId: string,
+    appointmentId: string,
+    payload: RefundCasePayload,
+  ): Observable<RefundCase> {
+    return this.api.post<RefundCase>(
+      `/public/${tenantId}/appointments/${appointmentId}/refunds`,
+      payload,
+      tenantId,
+    );
+  }
+
+  cancelWithRefund(
+    tenantId: string,
+    appointmentId: string,
+    payload: RefundCasePayload,
+  ): Observable<Appointment> {
+    return this.api
+      .post<BackendAppointment>(
+        `/public/${tenantId}/appointments/${appointmentId}/cancel`,
+        payload,
+        tenantId,
+      )
+      .pipe(map(mapAppointment));
+  }
+
+  ownerRefundCases(tenantId: string): Observable<RefundCase[]> {
+    return this.api.get<RefundCase[]>(`/owner/${tenantId}/refund-cases`, tenantId);
+  }
+
+  ownerRefundResponse(
+    tenantId: string,
+    caseId: string,
+    payload: RefundCasePayload,
+  ): Observable<RefundCase> {
+    return this.api.post<RefundCase>(
+      `/owner/${tenantId}/refund-cases/${caseId}/response`,
+      payload,
+      tenantId,
+    );
+  }
+
+  adminRefundCases(tenantId: string): Observable<RefundCase[]> {
+    return this.api.get<RefundCase[]>(`/admin/tenants/${tenantId}/refund-cases`);
+  }
+
+  adminRefundCase(tenantId: string, caseId: string): Observable<RefundCase> {
+    return this.api.get<RefundCase>(`/admin/tenants/${tenantId}/refund-cases/${caseId}`);
+  }
+
+  adminRefundDecision(
+    tenantId: string,
+    caseId: string,
+    approve: boolean,
+    note?: string,
+  ): Observable<RefundCase> {
+    return this.api.post<RefundCase>(
+      `/admin/tenants/${tenantId}/refund-cases/${caseId}/decision`,
+      { approve, note },
+    );
   }
 
   private mockOverview(): OwnerOverview {

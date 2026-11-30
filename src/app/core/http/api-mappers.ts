@@ -5,6 +5,8 @@ import {
   ClientInfo,
   Currency,
   LanguageCode,
+  Professional,
+  Service,
   Tenant,
 } from '../../shared/models/domain.model';
 
@@ -16,6 +18,9 @@ interface BackendTenantConfig {
   advancePaymentPercentage?: number;
   reminderHours?: number;
   whatsappPhoneNumberId?: string;
+  bankName?: string;
+  bankAccount?: string;
+  bankAccountLast4?: string;
 }
 
 export interface BackendTenant {
@@ -33,8 +38,12 @@ export interface BackendTenant {
   brandColor?: string;
   address?: string;
   phone?: string;
+  country?: string;
   settings?: BackendTenantConfig;
   bookingStatus: 'active' | 'suspended' | 'migration';
+  status?: 'active' | 'archived' | 'deleted';
+  archivedAt?: string | null;
+  deletedAt?: string | null;
   version?: number;
 }
 
@@ -43,6 +52,8 @@ export interface BackendClientInfo {
   name?: string;
   phone?: string;
   email?: string;
+  phoneCountryCode?: string;
+  documentType?: string;
   documentId?: string;
   habeasDataConsent?: boolean;
   habeasDataConsentAt?: string;
@@ -66,6 +77,7 @@ export interface BackendAppointment {
   idempotencyKey?: string;
   source?: AppointmentSource;
   paymentReference?: string;
+  notes?: string;
   latestPaymentTransactionId?: string;
   createdAt?: string;
   clientInfo?: BackendClientInfo;
@@ -112,6 +124,7 @@ export function mapTenant(t: BackendTenant): Tenant {
     coverUrl: t.coverUrl,
     address: t.address,
     phone: t.phone,
+    country: t.country,
     settings: {
       defaultLanguage: language(t.settings?.defaultLanguage),
       activeLanguages: (t.settings?.activeLanguages ?? ['es', 'en']).map(language),
@@ -120,8 +133,14 @@ export function mapTenant(t: BackendTenant): Tenant {
       upfrontPercent: t.settings?.advancePaymentPercentage ?? 30,
       paymentTimeoutMinutes: t.settings?.paymentTimeoutMinutes ?? 15,
       whatsappPhoneNumberId: t.settings?.whatsappPhoneNumberId,
+      bankName: t.settings?.bankName,
+      bankAccount: t.settings?.bankAccount,
+      bankAccountLast4: t.settings?.bankAccountLast4,
     },
     bookingStatus: t.bookingStatus,
+    status: t.status ?? (t.deletedAt ? 'deleted' : 'active'),
+    archivedAt: t.archivedAt,
+    deletedAt: t.deletedAt,
     version: t.version ?? 1,
     brandColor: normalizeBrandColor(t.brandColor),
   };
@@ -140,6 +159,7 @@ export function mapAppointment(a: BackendAppointment): Appointment {
     idempotencyKey: a.idempotencyKey,
     source: a.source ?? 'web',
     paymentReference: a.paymentReference,
+    notes: a.notes,
     latestPaymentTransactionId: a.latestPaymentTransactionId,
     createdAt: a.createdAt,
     clientInfo,
@@ -158,14 +178,16 @@ function mapClientInfo(c?: BackendClientInfo): ClientInfo {
   return {
     name: c?.name ?? '',
     phone: c?.phone,
+    phoneCountryCode: c?.phoneCountryCode,
     email: c?.email,
+    documentType: c?.documentType,
     documentId: c?.documentId,
     habeasDataConsent: Boolean(c?.habeasDataConsent ?? acceptedAt),
     habeasDataConsentAt: acceptedAt,
   };
 }
 
-function resolveAssetUrl(url?: string): string | undefined {
+export function resolveAssetUrl(url?: string): string | undefined {
   if (!url) return undefined;
   const trimmed = url.trim();
   if (!trimmed) return undefined;
@@ -180,10 +202,21 @@ function normalizeBrandColor(value?: string): string | undefined {
   return /^#[0-9a-f]{6}$/.test(trimmed) ? trimmed : undefined;
 }
 
+export function mapProfessional(p: Professional): Professional {
+  return { ...p, avatarUrl: resolveAssetUrl(p.avatarUrl) };
+}
+
+export function mapService(s: Service): Service {
+  return { ...s, photos: (s.photos ?? [null, null]).map((url) => resolveAssetUrl(url ?? undefined) ?? null) };
+}
+
 export interface TenantMembership {
   tenantId: string;
   slug: string;
   name: string;
   role: string;
   roles: string[];
+  status?: 'active' | 'archived' | 'deleted';
+  archivedAt?: string | null;
+  deletedAt?: string | null;
 }
