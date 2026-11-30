@@ -8,13 +8,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import {
-  BookingService,
-  CancelActor,
-} from '../../../features/public-portal/services/booking.service';
+import { BookingService } from '../../../features/public-portal/services/booking.service';
 import { Appointment, Tenant } from '../../models/domain.model';
 import { MoneyPipe } from '../../pipes/money.pipe';
 import { estimateCancellation } from '../../utils/cancellation-policy';
+
+export type CancelActor = 'client' | 'business' | 'professional';
 
 export interface CancelAppointmentDialogData {
   appointment: Appointment;
@@ -268,14 +267,14 @@ export class CancelAppointmentDialog {
 /** "Cita cancelada. Reembolso de $X en proceso", según la cancelación que devolvió el back. */
 export function cancellationMessage(translate: TranslateService, cancelled: Appointment): string {
   const ok = translate.instant('dashboard.cancelled_ok');
-  const c = cancelled.cancellation;
-  if (!c) return ok;
+  const refund = cancelled.cancellation?.refundAmount ?? 0;
+  if (refund <= 0) return `${ok} ${translate.instant('cancel.refund_not_applicable')}`;
   const amount = new Intl.NumberFormat(translate.getCurrentLang() === 'en' ? 'en-US' : 'es-CO', {
     style: 'currency',
     currency: cancelled.serviceSnapshot.currency,
     maximumFractionDigits: 0,
-  }).format(c.refundAmount);
-  return `${ok} ${translate.instant('cancel.refund_' + c.refundStatus, { amount })}`;
+  }).format(refund);
+  return `${ok} ${translate.instant('cancel.refund_pending', { amount })}`;
 }
 
 /** Traduce la respuesta de error del back a una clave de i18n. */

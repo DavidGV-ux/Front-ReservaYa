@@ -31,9 +31,30 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'terminos',
+        loadComponent: () =>
+          import('./features/platform/pages/terms-of-service/terms-of-service.page').then(
+            (m) => m.TermsOfServicePage,
+          ),
+      },
+      {
+        path: 'cookies',
+        loadComponent: () =>
+          import('./features/platform/pages/cookie-policy/cookie-policy.page').then(
+            (m) => m.CookiePolicyPage,
+          ),
+      },
+      {
         path: 'crear-cuenta',
         loadComponent: () =>
           import('./features/auth/pages/register/register.page').then((m) => m.RegisterPage),
+      },
+      {
+        path: 'recuperar-clave',
+        loadComponent: () =>
+          import('./features/auth/pages/password-reset/password-reset.page').then(
+            (m) => m.PasswordResetPage,
+          ),
       },
     ],
   },
@@ -43,9 +64,25 @@ export const routes: Routes = [
       import('./core/auth/auth-callback-page').then((m) => m.AuthCallbackPage),
   },
   {
+    path: 'cuenta',
+    canActivate: [requireAuth()],
+    loadComponent: () =>
+      import('./features/account/pages/account-settings/account-settings.page').then(
+        (m) => m.AccountSettingsPage,
+      ),
+  },
+  {
     path: 'app',
     component: DashboardLayout,
     children: [
+      {
+        path: 'invitaciones',
+        canActivate: [requireAuth()],
+        loadComponent: () =>
+          import('./features/account/pages/invitations/invitations.page').then(
+            (m) => m.InvitationsPage,
+          ),
+      },
       {
         path: '',
         pathMatch: 'full',
@@ -85,6 +122,12 @@ export const routes: Routes = [
           import('./features/owner/pages/appointments/appointments.page').then((m) => m.OwnerAppointmentsPage),
       },
       {
+        path: 'owner/refunds',
+        canActivate: [requireRoles([USER_ROLES.OWNER])],
+        loadComponent: () =>
+          import('./features/owner/pages/refunds/refunds.page').then((m) => m.OwnerRefundsPage),
+      },
+      {
         path: 'owner/pagos',
         canActivate: [requireRoles([USER_ROLES.OWNER])],
         loadComponent: () =>
@@ -95,6 +138,12 @@ export const routes: Routes = [
         canActivate: [requireRoles([USER_ROLES.OWNER])],
         loadComponent: () =>
           import('./features/owner/pages/reports/reports.page').then((m) => m.OwnerReportsPage),
+      },
+      {
+        path: 'owner/reports',
+        canActivate: [requireRoles([USER_ROLES.OWNER])],
+        loadComponent: () =>
+          import('./features/owner/pages/overview/overview.page').then((m) => m.OwnerOverviewPage),
       },
       {
         path: 'professional',
@@ -125,6 +174,20 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/client/pages/my-reservations/my-reservations.page').then(
             (m) => m.ClientMyReservationsPage,
+          ),
+      },
+      {
+        path: 'admin/tenants/:tenantId/refunds',
+        canActivate: [requireRoles([USER_ROLES.ADMIN])],
+        loadComponent: () =>
+          import('./features/admin/pages/refunds/refunds.page').then((m) => m.AdminRefundsPage),
+      },
+      {
+        path: 'admin/tenants/:tenantId',
+        canActivate: [requireRoles([USER_ROLES.ADMIN])],
+        loadComponent: () =>
+          import('./features/admin/pages/tenant-transactions/tenant-transactions.page').then(
+            (m) => m.AdminTenantTransactionsPage,
           ),
       },
       {

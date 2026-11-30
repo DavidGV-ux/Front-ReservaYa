@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatDividerModule } from '@angular/material/divider';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LocaleSwitcher } from '../../shared/components/locale-switcher/locale-switcher.component';
@@ -25,6 +26,7 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
     MatIconModule,
     MatSidenavModule,
     MatDividerModule,
+    MatMenuModule,
     TranslatePipe,
     LocaleSwitcher,
   ],
@@ -118,10 +120,24 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
                   <mat-icon>person</mat-icon>
                   <span>{{ 'landing.go_client_dashboard' | translate }}</span>
                 </button>
-                <button mat-stroked-button class="platform__cta" (click)="logout()">
-                  <mat-icon>logout</mat-icon>
-                  <span>{{ 'common.logout' | translate }}</span>
+                <button
+                  mat-icon-button
+                  [matMenuTriggerFor]="platformUserMenu"
+                  class="platform__avatar"
+                  [attr.aria-label]="'account.title' | translate"
+                >
+                  <span class="platform__avatar-circle">{{ initials() }}</span>
                 </button>
+                <mat-menu #platformUserMenu="matMenu" xPosition="before">
+                  <button mat-menu-item routerLink="/cuenta">
+                    <mat-icon>manage_accounts</mat-icon>
+                    <span>{{ 'account.title' | translate }}</span>
+                  </button>
+                  <button mat-menu-item (click)="logout()">
+                    <mat-icon>logout</mat-icon>
+                    <span>{{ 'common.logout' | translate }}</span>
+                  </button>
+                </mat-menu>
               } @else {
                 <button mat-flat-button class="platform__cta" (click)="login()">
                   {{ 'common.login' | translate }}
@@ -149,6 +165,23 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
               <a class="platform__footer-link" routerLink="/privacidad">
                 {{ 'common.appName' | translate }} — {{ 'footer.privacy_full' | translate }}
               </a>
+              <a class="platform__footer-link" routerLink="/terminos">
+                {{ 'footer.terms_full' | translate }}
+              </a>
+              <a class="platform__footer-link" routerLink="/cookies">
+                {{ 'footer.cookies_full' | translate }}
+              </a>
+              <div class="platform__footer-strip">
+                <span class="platform__footer-strip-label">{{ 'footer.manual' | translate }}</span>
+                <a
+                  class="platform__footer-link"
+                  [href]="manualUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {{ 'footer.manual_cta' | translate }}
+                </a>
+              </div>
             </div>
           </div>
         </footer>
@@ -185,7 +218,7 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
       position: sticky;
       top: 0;
       z-index: 20;
-      background: rgba(255, 255, 255, 0.86);
+      background: color-mix(in srgb, var(--mat-sys-surface) 90%, transparent);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--mat-sys-outline-variant);
     }
@@ -210,12 +243,12 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
     .platform__mark {
       width: 34px;
       height: 34px;
-      border-radius: 10px;
+      border-radius: var(--mat-sys-corner-medium);
       display: grid;
       place-items: center;
       font-weight: 800;
       color: var(--mat-sys-on-primary);
-      background: var(--mat-sys-primary);
+      background: linear-gradient(135deg, var(--mat-sys-primary), var(--mat-sys-tertiary));
     }
     .platform__name {
       font-weight: 700;
@@ -232,12 +265,25 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
       align-items: center;
       gap: 8px;
     }
+    .platform__avatar-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
     .platform__content {
       min-height: calc(100vh - 137px);
     }
 
     .platform__footer {
       border-top: 1px solid var(--mat-sys-outline-variant);
+      background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--mat-sys-primary-container) 35%, transparent));
       padding: 28px 20px 36px;
     }
     .platform__footer-inner {
@@ -272,6 +318,21 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
     }
     .platform__footer-link:hover {
       text-decoration: underline;
+    }
+
+    .platform__footer-strip {
+      margin-top: 8px;
+      padding-top: 12px;
+      border-top: 1px dashed color-mix(in srgb, var(--mat-sys-primary) 35%, transparent);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .platform__footer-strip-label {
+      font-size: 14px;
+      font-weight: 600;
     }
 
     @media (max-width: 860px) {
@@ -322,6 +383,12 @@ import { CompleteProfileDialog } from '../../features/platform/components/comple
 })
 export class PlatformLayout {
   protected readonly auth = inject(AuthService);
+  protected readonly initials = computed(() => {
+    const session = this.auth.session();
+    const source = session.name ?? session.email ?? '?';
+    const parts = source.split(/[\s@._-]+/).filter(Boolean);
+    return parts.slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
+  });
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly platform = inject(PlatformService);
@@ -333,6 +400,9 @@ export class PlatformLayout {
   protected readonly isOwner = signal(false);
   /** El usuario trabaja como profesional en algún negocio (ve su panel de agenda). */
   protected readonly isProfessional = signal(false);
+
+  /** Manual de usuario publicado en S3 (público). */
+  protected readonly manualUrl = 'https://reservaya-manual.s3.us-east-1.amazonaws.com/manual/index.html';
 
   constructor() {
     // Las membresías se resuelven al autenticarse y se ocultan para clientes puros.
@@ -375,9 +445,19 @@ export class PlatformLayout {
   private checkProfile(): void {
     this.platform.meProfile().subscribe({
       next: (profile) => {
-        // Tras el registro pedimos teléfono + ciudad (habilita el WhatsApp de ReservaYa).
+        // El invitado con clave temporal no tiene perfil: completa sus datos y
+        // pasa por la misma verificación de WhatsApp que un registro normal.
         if (!profile?.phone || !profile?.city) {
-          this.dialog.open(CompleteProfileDialog, { width: '460px', maxWidth: '92vw' });
+          this.dialog
+            .open(CompleteProfileDialog, { width: '460px', maxWidth: '92vw' })
+            .afterClosed()
+            .subscribe((done) => {
+              if (done) void this.router.navigate(['/cuenta'], { queryParams: { verify: 1, autostart: 1 } });
+            });
+          return;
+        }
+        if (profile.phoneVerified !== true) {
+          void this.router.navigate(['/cuenta'], { queryParams: { verify: 1 } });
         }
       },
       error: () => {
@@ -388,7 +468,7 @@ export class PlatformLayout {
 
   protected login(): void {
     void this.auth.login().subscribe((ok) => {
-      if (ok) void this.router.navigateByUrl('/');
+      if (ok) void this.router.navigateByUrl('/app');
     });
   }
 

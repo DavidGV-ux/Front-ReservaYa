@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import {
   FormControl,
   FormGroup,
@@ -15,36 +17,16 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBarModule, MatSnackBar } from '@angular/material/snack-bar';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { DashboardService } from '../../../dashboard/services/dashboard.service';
 import { PlatformService, TENANT_CATEGORIES, TenantCategoryId } from '../../services/platform.service';
-import { compressLogoFile } from '../../../../shared/utils/image-compression';
+import { compressLogoFile, isSupportedLogoFile, logoErrorKind } from '../../../../shared/utils/image-compression';
+import { filterCities, sanitizePhone } from '../../../../shared/utils/form-inputs';
+import { inappropriateTextValidator } from '../../../../shared/utils/text-validation';
+import { parseSetupError } from './business-setup-errors';
 
 export const OWNER_TENANT_KEY = 'reserwaya.ownerTenant';
-
-const COLOMBIAN_CITIES = [
-  'Bogotá',
-  'Medellín',
-  'Cali',
-  'Barranquilla',
-  'Cartagena',
-  'Bucaramanga',
-  'Pereira',
-  'Manizales',
-  'Santa Marta',
-  'Cúcuta',
-  'Ibagué',
-  'Pasto',
-  'Villavicencio',
-  'Armenia',
-  'Neiva',
-  'Popayán',
-  'Montería',
-  'Valledupar',
-  'Sincelejo',
-  'Tunja',
-];
 
 @Component({
   selector: 'app-business-setup-page',
@@ -56,8 +38,11 @@ const COLOMBIAN_CITIES = [
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
+    MatAutocompleteModule,
+    MatCheckboxModule,
     MatProgressSpinnerModule,
     MatSnackBarModule,
+    RouterLink,
     TranslatePipe,
   ],
   template: `
@@ -86,6 +71,9 @@ const COLOMBIAN_CITIES = [
                 <mat-label>{{ 'onboarding.biz_name' | translate }}</mat-label>
                 <input matInput formControlName="name" (blur)="generateSlug()" />
               </mat-form-field>
+              @if (serverField('name'); as message) {
+                <p class="setup__error">{{ message }}</p>
+              }
 
               <mat-form-field appearance="outline">
                 <mat-label>{{ 'onboarding.biz_category' | translate }}</mat-label>
@@ -102,6 +90,9 @@ const COLOMBIAN_CITIES = [
                   placeholder="mi-negocio" />
                 <mat-hint>{{ 'onboarding.biz_slug_hint' | translate }}</mat-hint>
               </mat-form-field>
+              @if (serverField('slug'); as message) {
+                <p class="setup__error">{{ message }}</p>
+              }
 
               <mat-form-field appearance="outline">
                 <mat-label>{{ 'onboarding.biz_tagline' | translate }}</mat-label>
@@ -113,28 +104,60 @@ const COLOMBIAN_CITIES = [
                 <textarea matInput formControlName="description" rows="3"></textarea>
               </mat-form-field>
 
-              <mat-form-field appearance="outline">
-                <mat-label>{{ 'onboarding.biz_city' | translate }}</mat-label>
-                <mat-select formControlName="city">
-                  @for (city of cities(); track city) {
-                    <mat-option [value]="city">{{ city }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-
               <div class="setup__logo">
                 <label>{{ 'dashboard.branding_logo_title' | translate }}</label>
                 @if (logoDataUrl(); as url) {
                   <img [src]="url" alt="logo" class="setup__logo-preview" />
                 }
-                <input type="file" accept="image/*" (change)="onLogoSelected($event)" [disabled]="uploadingLogo()" />
+                <p class="setup__logo-hint">{{ 'dashboard.branding_logo_hint' | translate }}</p>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onLogoSelected($event)" [disabled]="uploadingLogo()" />
               </div>
+
+              <mat-form-field appearance="outline">
+                <mat-label>{{ 'onboarding.biz_country' | translate }}</mat-label>
+                <mat-select formControlName="country">
+                  @for (country of countries(); track country.code) {
+                    <mat-option [value]="country.code">{{ country.name }}</mat-option>
+                  }
+                </mat-select>
+                <mat-hint>{{ 'onboarding.biz_country_hint' | translate }}</mat-hint>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>{{ 'onboarding.biz_city' | translate }}</mat-label>
+                <input
+                  matInput
+                  formControlName="city"
+                  [matAutocomplete]="cityAutocomplete"
+                  (input)="onCityInput($event)"
+                />
+                <mat-autocomplete #cityAutocomplete="matAutocomplete">
+                  @for (city of filteredCities(); track city) {
+                    <mat-option [value]="city">{{ city }}</mat-option>
+                  }
+                </mat-autocomplete>
+                @if (!cities().length) {
+                  <mat-hint>{{ 'onboarding.biz_city_empty' | translate }}</mat-hint>
+                }
+              </mat-form-field>
 
               <div class="setup__row">
                 <mat-form-field appearance="outline">
-                  <mat-label>{{ 'onboarding.biz_country' | translate }}</mat-label>
-                  <input matInput formControlName="country" />
+                  <mat-label>{{ 'onboarding.biz_phone' | translate }}</mat-label>
+                  <input
+                    matInput
+                    formControlName="phone"
+                    inputmode="tel"
+                    placeholder="+57 300 000 0000"
+                    (input)="onPhoneInput($event)"
+                  />
+                  @if (form.controls.phone.hasError('pattern')) {
+                    <mat-error>{{ 'onboarding.biz_phone_invalid' | translate }}</mat-error>
+                  }
                 </mat-form-field>
+                @if (serverField('phone'); as message) {
+                  <p class="setup__error">{{ message }}</p>
+                }
                 <mat-form-field appearance="outline">
                   <mat-label>{{ 'onboarding.biz_currency' | translate }}</mat-label>
                   <mat-select formControlName="currency">
@@ -144,17 +167,44 @@ const COLOMBIAN_CITIES = [
                 </mat-form-field>
               </div>
 
-              <div class="setup__row">
-                <mat-form-field appearance="outline">
-                  <mat-label>{{ 'onboarding.biz_phone' | translate }}</mat-label>
-                  <input matInput formControlName="phone" placeholder="+57 300 000 0000" />
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="setup__grow">
-                  <mat-label>{{ 'onboarding.biz_address' | translate }}</mat-label>
-                  <input matInput formControlName="address" />
-                </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>{{ 'onboarding.biz_address' | translate }}</mat-label>
+                <input matInput formControlName="address" />
+              </mat-form-field>
+
+              @if (
+                form.controls.name.hasError('inappropriateText') ||
+                form.controls.tagline.hasError('inappropriateText') ||
+                form.controls.description.hasError('inappropriateText') ||
+                form.controls.address.hasError('inappropriateText')
+              ) {
+                <p class="setup__error">{{ 'onboarding.biz_inappropriate' | translate }}</p>
+              }
+
+              <div class="setup__legal">
+                <mat-checkbox formControlName="acceptPrivacy">
+                  {{ 'onboarding.accept_privacy' | translate }}
+                </mat-checkbox>
+                <a routerLink="/privacidad" target="_blank" rel="noopener noreferrer">
+                  {{ 'onboarding.privacy_link' | translate }}
+                </a>
+                <mat-checkbox formControlName="acceptTerms">
+                  {{ 'onboarding.accept_terms' | translate }}
+                </mat-checkbox>
+                <a routerLink="/terminos" target="_blank" rel="noopener noreferrer">
+                  {{ 'onboarding.terms_link' | translate }}
+                </a>
+                @if (
+                  form.controls.acceptPrivacy.invalid || form.controls.acceptTerms.invalid
+                ) {
+                  <p class="setup__error">{{ 'onboarding.accept_required' | translate }}</p>
+                }
               </div>
             </form>
+
+            @if (submitError(); as message) {
+              <p class="setup__error setup__error--submit">{{ message }}</p>
+            }
 
             <div class="setup__nav">
               <button mat-flat-button matStepperNext [disabled]="form.invalid">
@@ -167,6 +217,9 @@ const COLOMBIAN_CITIES = [
             <ng-template matStepLabel>{{ 'onboarding.step_confirm' | translate }}</ng-template>
 
             <div class="setup__summary">
+              @if (logoDataUrl(); as logoUrl) {
+                <img [src]="logoUrl" alt="logo" class="setup__summary-logo" />
+              }
               <h2>{{ form.value.name }}</h2>
               <p class="setup__summary-slug">reserwaya.com/{{ form.value.slug }}</p>
               <p>{{ form.value.tagline }}</p>
@@ -253,6 +306,27 @@ const COLOMBIAN_CITIES = [
     .setup__grow {
       grid-column: 1 / -1;
     }
+    .setup__error {
+      color: var(--mat-sys-error);
+      font-size: 13px;
+      margin: 0;
+    }
+    .setup__error--submit {
+      margin: 12px 0 0;
+      font-size: 14px;
+    }
+    .setup__legal {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      margin-top: 12px;
+    }
+    .setup__legal a {
+      color: var(--mat-sys-primary);
+      font-size: 13px;
+      margin-left: 26px;
+    }
     .setup__nav {
       display: flex;
       justify-content: flex-end;
@@ -264,6 +338,17 @@ const COLOMBIAN_CITIES = [
     }
     .setup__nav button[mat-flat-button][disabled] mat-spinner {
       color: inherit;
+    }
+    .setup__logo-hint {
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 12px;
+      margin: 4px 0 0;
+    }
+    .setup__summary-logo {
+      width: 64px;
+      height: 64px;
+      object-fit: contain;
+      margin-bottom: 12px;
     }
     .setup__summary {
       margin: 20px 0;
@@ -297,23 +382,32 @@ export class BusinessSetupPage {
   private readonly dashboard = inject(DashboardService);
   private readonly router = inject(Router);
   private readonly snackbar = inject(MatSnackBar);
+  private readonly translate = inject(TranslateService);
 
   protected readonly submitting = signal(false);
+  protected readonly serverFields = signal<Record<string, string>>({});
+  protected readonly submitError = signal<string | null>(null);
   protected readonly categories = TENANT_CATEGORIES;
   private readonly platformId = inject(PLATFORM_ID);
   protected readonly logoDataUrl = signal<string | null>(null);
   protected readonly uploadingLogo = signal(false);
 
-  protected readonly cities = signal<string[]>(COLOMBIAN_CITIES);
+  protected readonly countries = signal<Array<{ code: string; name: string }>>([]);
+  protected readonly cities = signal<string[]>([]);
+  protected readonly cityQuery = signal('');
+  protected readonly filteredCities = computed(() => filterCities(this.cities(), this.cityQuery()));
   protected readonly loadingCities = signal(false);
 
   private async loadCities(country: string | null): Promise<void> {
-    if (!isPlatformBrowser(this.platformId)) return;
+    if (!isPlatformBrowser(this.platformId) || !country) {
+      this.cities.set([]);
+      return;
+    }
     this.loadingCities.set(true);
     try {
       const { City } = await import('country-state-city');
-      const list = City.getCitiesOfCountry(country ?? 'CO')?.map((c) => c.name) ?? [];
-      this.cities.set(Array.from(new Set(list)).sort());
+      const list = City.getCitiesOfCountry(country)?.map((c) => c.name) ?? [];
+      this.cities.set(Array.from(new Set(list)).sort((a, b) => a.localeCompare(b)));
     } finally {
       this.loadingCities.set(false);
     }
@@ -321,20 +415,26 @@ export class BusinessSetupPage {
 
   protected readonly form = new FormGroup({
     name: new FormControl('', {
-      validators: [Validators.required, Validators.minLength(2)],
+      validators: [Validators.required, Validators.minLength(2), inappropriateTextValidator],
     }),
     category: new FormControl<TenantCategoryId | null>(null),
     slug: new FormControl('', {
       validators: [Validators.required, Validators.pattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)],
     }),
-    tagline: new FormControl(''),
-    description: new FormControl(''),
-    country: new FormControl('CO'),
-    city: new FormControl(''),
+    tagline: new FormControl('', { validators: [inappropriateTextValidator] }),
+    description: new FormControl('', { validators: [inappropriateTextValidator] }),
+    country: new FormControl('', { validators: [Validators.required] }),
+    city: new FormControl('', { validators: [Validators.required] }),
     currency: new FormControl<'COP' | 'USD'>('COP'),
-    phone: new FormControl(''),
-    address: new FormControl(''),
+    phone: new FormControl('', { validators: [Validators.pattern(/^\+?[0-9\s()\-]*$/)] }),
+    address: new FormControl('', { validators: [inappropriateTextValidator] }),
+    acceptPrivacy: new FormControl(false, { validators: [Validators.requiredTrue] }),
+    acceptTerms: new FormControl(false, { validators: [Validators.requiredTrue] }),
   });
+
+  protected serverField(name: string): string | null {
+    return this.serverFields()[name] ?? null;
+  }
 
   protected login(): void {
     void this.auth.login().subscribe((ok) => {
@@ -354,35 +454,68 @@ export class BusinessSetupPage {
     }
   }
 
+  protected onCityInput(event: Event): void {
+    this.cityQuery.set((event.target as HTMLInputElement).value);
+  }
+
+  protected onPhoneInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const clean = sanitizePhone(input.value);
+    if (clean !== input.value) {
+      input.value = clean;
+      this.form.controls.phone.setValue(clean, { emitEvent: false });
+    }
+  }
+
   protected async onLogoSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    if (!isSupportedLogoFile(file)) {
+      this.snackbar.open(this.translate.instant('dashboard.branding_logo_error_type'), undefined, { duration: 3000 });
+      return;
+    }
     this.uploadingLogo.set(true);
     try {
       const dataUrl = await compressLogoFile(file);
       this.logoDataUrl.set(dataUrl);
-    } catch {
-      this.snackbar.open('common.error', undefined, { duration: 3000 });
+    } catch (error) {
+      this.snackbar.open(
+        this.translate.instant(`dashboard.branding_logo_error_${logoErrorKind(error)}`),
+        undefined,
+        { duration: 3000 },
+      );
     } finally {
       this.uploadingLogo.set(false);
     }
   }
 
   async ngOnInit(): Promise<void> {
-    await this.loadCities(this.form.controls.country.value);
+    if (!isPlatformBrowser(this.platformId)) return;
+    const { Country } = await import('country-state-city');
+    this.countries.set(
+      Country.getAllCountries()
+        .map((c) => ({ code: c.isoCode, name: c.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    );
     this.form.controls.country.valueChanges.subscribe((country) => {
       void this.loadCities(country);
       this.form.patchValue({ city: '' });
+      this.cityQuery.set('');
     });
   }
 
   protected submit(): void {
     const v = this.form.value;
-    if (!v.name || !v.slug) return;
+    if (this.form.invalid || !v.name || !v.slug) {
+      this.form.markAllAsTouched();
+      return;
+    }
 
     this.submitting.set(true);
+    this.serverFields.set({});
+    this.submitError.set(null);
     this.platform
       .onboardTenant({
         slug: v.slug,
@@ -395,41 +528,61 @@ export class BusinessSetupPage {
         currency: v.currency ?? 'COP',
         phone: v.phone || undefined,
         address: v.address || undefined,
+        legal: { privacy: true, terms: true, version: '2026-11-29' },
       })
       .subscribe({
         next: (result) => {
           this.submitting.set(false);
           this.dashboard.invalidateTenants();
           localStorage.setItem(OWNER_TENANT_KEY, result.tenant.tenantId);
-          const finish = () => {
-            this.snackbar.open(result.confirmation.message, undefined, { duration: 4000 });
+          const finish = async (logoWarning?: string) => {
+            const { default: Swal } = await import('sweetalert2');
+            const answer = await Swal.fire({
+              icon: logoWarning ? 'warning' : 'success',
+              title: this.translate.instant(
+                logoWarning ? 'onboarding.logo_upload_failed' : 'onboarding.created_title',
+              ),
+              text: [result.confirmation.message, logoWarning].filter(Boolean).join(' '),
+              footer: this.translate.instant('onboarding.go_business_text'),
+              showCancelButton: true,
+              confirmButtonText: this.translate.instant('onboarding.go_business_confirm'),
+              cancelButtonText: this.translate.instant('onboarding.go_business_cancel'),
+              customClass: { popup: 'ry-swal' },
+            });
             const slug = result.tenant.slug;
-            const goBusiness = window.confirm('¿Deseas ir a la página de tu negocio recién creado?');
-            if (goBusiness) {
-              void this.router.navigateByUrl(`/${slug}`);
-            } else {
-              void this.router.navigateByUrl('/app');
-            }
+            void this.router.navigateByUrl(answer.isConfirmed ? `/${slug}` : '/app');
           };
           const logo = this.logoDataUrl();
           if (logo) {
             this.dashboard.uploadOwnerLogo(result.tenant.tenantId, logo, (result.tenant as { version?: number }).version ?? 1).subscribe({
-              next: () => finish(),
-              error: () => finish(),
+              next: () => void finish(),
+              error: (err) => {
+                const detail = (err as { error?: { error?: { message?: string } } })?.error?.error?.message;
+                const base = this.translate.instant('onboarding.logo_upload_failed');
+                void finish(detail ? `${base} ${detail}` : base);
+              },
             });
           } else {
-            finish();
+            void finish();
           }
         },
-        error: (err) => {
+        error: async (err) => {
           this.submitting.set(false);
-          const detail =
-            typeof err?.error?.error?.message === 'string'
-              ? err.error.error.message
-              : typeof err?.error?.message === 'string'
-                ? err.error.message
-                : 'common.error';
-          this.snackbar.open(detail, undefined, { duration: 5000, panelClass: 'snackbar-error' });
+          const parsed = parseSetupError(err, (key) => this.translate.instant(key));
+          const message =
+            err?.status === 401 || parsed.message === 'onboarding.auth_expired'
+              ? this.translate.instant('onboarding.auth_expired')
+              : parsed.message;
+          this.serverFields.set(parsed.fields);
+          this.submitError.set(message);
+          const { default: Swal } = await import('sweetalert2');
+          await Swal.fire({
+            icon: 'error',
+            title: this.translate.instant('onboarding.create_error_title'),
+            text: message,
+            confirmButtonText: this.translate.instant('common.close'),
+            customClass: { popup: 'ry-swal' },
+          });
         },
       });
   }

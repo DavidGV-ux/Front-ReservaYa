@@ -10,6 +10,7 @@ import { DashboardService } from '../../../dashboard/services/dashboard.service'
 import { Service } from '../../../../shared/models/domain.model';
 import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
 import { ServiceDialog } from '../../components/service-dialog/service-dialog.component';
+import { ServicePhotosDialog } from '../../components/service-photos-dialog/service-photos-dialog.component';
 
 @Component({
   selector: 'app-owner-services',
@@ -39,6 +40,26 @@ import { ServiceDialog } from '../../components/service-dialog/service-dialog.co
             <td mat-cell *matCellDef="let s">
               <strong>{{ s.name }}</strong>
               <span class="services__desc">{{ s.description }}</span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="photos">
+            <th mat-header-cell *matHeaderCellDef>{{ 'dashboard.service_photos' | translate }}</th>
+            <td mat-cell *matCellDef="let s">
+              <div class="services__photos">
+                @for (photo of s.photos ?? []; track $index) {
+                  @if (photo; as url) {
+                    <img [src]="url" [alt]="s.name" crossorigin="anonymous" />
+                  }
+                }
+                <button
+                  mat-icon-button
+                  type="button"
+                  [attr.aria-label]="'dashboard.service_photos' | translate"
+                  (click)="openPhotos(s)"
+                >
+                  <mat-icon>photo_camera</mat-icon>
+                </button>
+              </div>
             </td>
           </ng-container>
           <ng-container matColumnDef="duration">
@@ -94,6 +115,18 @@ import { ServiceDialog } from '../../components/service-dialog/service-dialog.co
       font-size: 12px;
       color: var(--mat-sys-on-surface-variant);
     }
+
+    .services__photos {
+      display: flex;
+      gap: 8px;
+    }
+
+    .services__photos img {
+      width: 56px;
+      height: 42px;
+      object-fit: cover;
+      border-radius: 8px;
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -101,7 +134,7 @@ export class OwnerServicesPage implements OnInit {
   private readonly dashboard = inject(DashboardService);
   private readonly dialog = inject(MatDialog);
   private readonly items = signal<Service[]>([]);
-  protected readonly cols = ['name', 'duration', 'price', 'status'];
+  protected readonly cols = ['name', 'photos', 'duration', 'price', 'status'];
 
   private currentTenantId = '';
 
@@ -134,5 +167,22 @@ export class OwnerServicesPage implements OnInit {
     this.items.update((list) =>
       list.map((s) => (s.id === service.id ? { ...s, active: !s.active } : s)),
     );
+  }
+
+  protected openPhotos(service: Service): void {
+    if (!this.currentTenantId) return;
+    this.dialog
+      .open(ServicePhotosDialog, {
+        data: { tenantId: this.currentTenantId, service },
+        width: '480px',
+      })
+      .afterClosed()
+      .subscribe((updated: Service | undefined) => {
+        if (updated) this.replace(updated);
+      });
+  }
+
+  private replace(updated: Service): void {
+    this.items.update((list) => list.map((s) => (s.id === updated.id ? updated : s)));
   }
 }

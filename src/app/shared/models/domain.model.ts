@@ -18,6 +18,9 @@ export interface TenantConfig {
   upfrontPercent: number;
   paymentTimeoutMinutes: number;
   whatsappPhoneNumberId?: string;
+  bankName?: string;
+  bankAccount?: string;
+  bankAccountLast4?: string;
 }
 
 export interface Tenant {
@@ -35,8 +38,12 @@ export interface Tenant {
   brandColor?: string;
   address?: string;
   phone?: string;
+  country?: string;
   settings: TenantConfig;
   bookingStatus: BookingStatus;
+  status?: 'active' | 'archived' | 'deleted';
+  archivedAt?: string | null;
+  deletedAt?: string | null;
   version: number;
 }
 
@@ -50,6 +57,7 @@ export interface Service {
   durationMinutes: number;
   active: boolean;
   version: number;
+  photos?: Array<string | null>;
 }
 
 export interface Professional {
@@ -114,34 +122,20 @@ export interface ServiceSnapshot {
 export interface ClientInfo {
   name: string;
   phone?: string;
+  phoneCountryCode?: string;
   email?: string;
+  documentType?: string;
   documentId?: string;
   habeasDataConsent: boolean;
   habeasDataConsentAt?: string;
 }
 
-export type CancellationRequestedBy = 'client' | 'owner' | 'professional' | 'system';
-
-export type CancellationPolicy =
-  | 'client_within_window'
-  | 'client_outside_window'
-  | 'tenant_cancelled'
-  | 'no_show'
-  | 'system_cancelled';
-
-export type RefundStatus = 'not_applicable' | 'pending' | 'approved' | 'failed';
-
-/** Mismo contrato que `Cancellation` del back (domain/entities/appointment.ts). */
 export interface Cancellation {
-  requestedBy: CancellationRequestedBy;
-  requestedAt: string;
+  by: 'client' | 'business' | 'professional';
   reason?: string;
-  policyApplied: CancellationPolicy;
-  processingFee: number;
-  refundAmount: number;
-  refundStatus: RefundStatus;
-  refundReference?: string;
-  resolvedAt?: string;
+  refundAmount?: number;
+  processingFee?: number;
+  at?: string;
 }
 
 export interface Appointment {
@@ -155,6 +149,7 @@ export interface Appointment {
   idempotencyKey?: string;
   source: AppointmentSource;
   paymentReference?: string;
+  notes?: string;
   latestPaymentTransactionId?: string;
   paidAmount?: number;
   createdAt?: string;

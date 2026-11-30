@@ -20,15 +20,13 @@ import {
 } from '../../../shared/models/domain.model';
 import { buildMockCancellation, estimateCancellation } from '../../../shared/utils/cancellation-policy';
 
-/** Quién cancela desde el front; el back solo expone rutas para cliente (público) y owner. */
-export type CancelActor = 'client' | 'owner' | 'professional';
-
 export interface BookingRequest {
   tenantId: string;
   serviceId: string;
   professionalId: string;
   startTime: Date;
   clientInfo: ClientInfo;
+  notes?: string;
   source?: AppointmentSource;
 }
 
@@ -41,13 +39,13 @@ export class BookingService {
   private readonly sessionAppointments = signal<Appointment[]>([]);
   private readonly counter = signal(0);
 
-  readonly appointments = this.sessionAppointments.asReadonly();
-
   /** Cancelaciones hechas en modo mock, para que se reflejen al volver a listar. */
   private readonly mockCancelled = signal(new Map<string, Appointment>());
 
+  readonly appointments = this.sessionAppointments.asReadonly();
+
   /** Aplica las cancelaciones mock sobre una lista de citas de prueba. */
-  withMockCancellations(list: Appointment[]): Appointment[] {
+  private withMockCancellations(list: Appointment[]): Appointment[] {
     const cancelled = this.mockCancelled();
     return cancelled.size ? list.map((a) => cancelled.get(a.id) ?? a) : list;
   }
@@ -68,11 +66,14 @@ export class BookingService {
           clientInfo: {
             name: request.clientInfo.name,
             phone: request.clientInfo.phone,
+            phoneCountryCode: request.clientInfo.phoneCountryCode,
             email: request.clientInfo.email,
+            documentType: request.clientInfo.documentType,
             documentId: request.clientInfo.documentId,
             habeasDataConsent: true,
             habeasDataConsentAt: new Date().toISOString(),
           },
+          notes: request.notes,
           source: request.source ?? 'web',
         })
         .pipe(
@@ -124,6 +125,7 @@ export class BookingService {
       idempotencyKey: `${reference}-${now.getTime()}`,
       source: request.source ?? 'web',
       clientInfo: request.clientInfo,
+      notes: request.notes,
       startTime: start.toISOString(),
       endTime: end.toISOString(),
       status: 'pending_payment',
@@ -185,24 +187,27 @@ export class BookingService {
     return of(confirmed).pipe(delay(600));
   }
 
-  /**
-   * Cancela una cita. El cliente usa la ruta pública, y el owner y el profesional las suyas
-   * (el back aplica reembolso completo cuando cancela el negocio; el profesional solo puede
-   * cancelar sus propias citas).
-   */
-  cancel(appointment: Appointment, by: CancelActor, reason?: string): Observable<Appointment> {
+  cancel(
+    appointment: Appointment,
+    by: 'client' | 'business' | 'professional',
+    reason?: string,
+  ): Observable<Appointment> {
     const body = reason?.trim() ? { reason: reason.trim() } : {};
     if (!environment.useMockBackend) {
       const { tenantId, id } = appointment;
-      // Todas las rutas exigen sesión y la cabecera x-tenant-id (la del cliente también desde H-A09).
       const path =
         by === 'client'
           ? `/public/${tenantId}/appointments/${id}/cancel`
-          : `/${by}/${tenantId}/appointments/${id}/cancel`;
+          : `/${by === 'business' ? 'owner' : 'professional'}/${tenantId}/appointments/${id}/cancel`;
       return this.api.post<BackendAppointment>(path, body, tenantId).pipe(map(mapAppointment));
     }
 
-    const estimate = estimateCancellation(appointment, this.tenants.currentTenant() ?? MOCK_TENANT, by);
+    const estimate = estimateCancellation(
+      appointment,
+      this.tenants.currentTenant() ?? MOCK_TENANT,
+      by,
+    );
+    const notified = this.sessionAppointments().some((a) => a.id === appointment.id);
     const cancelled: Appointment = {
       ...appointment,
       status: 'cancelled',
@@ -211,7 +216,6 @@ export class BookingService {
     };
     this.mockCancelled.update((m) => new Map(m).set(appointment.id, cancelled));
 
-    const notified = this.sessionAppointments().some((a) => a.id === appointment.id);
     if (notified) {
       this.availability.release(
         appointment.professionalId,
@@ -247,7 +251,7 @@ export class BookingService {
         .get<BackendAppointment>(`/public/${tenantId}/appointments/${appointmentId}`)
         .pipe(map(mapAppointment));
     }
-    const all = [...this.sessionAppointments(), ...MOCK_APPOINTMENTS];
+    const all = this.withMockCancellations([...this.sessionAppointments(), ...MOCK_APPOINTMENTS]);
     const match = all.find((a) => a.id === appointmentId);
     return match ? of(match) : throwError(() => new Error('appointment not found'));
   }

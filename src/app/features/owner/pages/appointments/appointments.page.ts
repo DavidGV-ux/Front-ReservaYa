@@ -7,17 +7,17 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { DashboardService, OwnerAppointmentRow } from '../../../dashboard/services/dashboard.service';
+import { Appointment, Professional, Tenant, Currency } from '../../../../shared/models/domain.model';
+import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
 import {
   CancelAppointmentDialog,
   CancelAppointmentDialogData,
   cancellationMessage,
 } from '../../../../shared/components/cancel-appointment-dialog/cancel-appointment-dialog.component';
-import { Appointment, Professional, Tenant, Currency } from '../../../../shared/models/domain.model';
-import { MoneyPipe } from '../../../../shared/pipes/money.pipe';
 
 type Action = 'completed' | 'no_show' | 'cancel';
 type StatusValue = 'confirmed' | 'pending_payment' | 'completed' | 'no_show' | 'cancelled' | 'expired';
@@ -43,8 +43,6 @@ const STATUSES: readonly StatusValue[] = [
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
-    MatDialogModule,
-    MatSnackBarModule,
     TranslatePipe,
     MoneyPipe,
   ],
@@ -138,7 +136,17 @@ const STATUSES: readonly StatusValue[] = [
             </ng-container>
             <ng-container matColumnDef="service">
               <th mat-header-cell *matHeaderCellDef>{{ 'dashboard.service' | translate }}</th>
-              <td mat-cell *matCellDef="let row">{{ row.appointment.serviceSnapshot.name }}</td>
+              <td mat-cell *matCellDef="let row">
+                {{ row.appointment.serviceSnapshot.name }}
+                @if (row.appointment.notes) {
+                  <span class="citas__notes">
+                    <mat-icon>description</mat-icon>
+                    <span class="citas__notes-text" [title]="row.appointment.notes">
+                      {{ 'dashboard.booking_details' | translate }}: {{ row.appointment.notes }}
+                    </span>
+                  </span>
+                }
+              </td>
             </ng-container>
             <ng-container matColumnDef="when">
               <th mat-header-cell *matHeaderCellDef>{{ 'dashboard.when' | translate }}</th>
@@ -247,6 +255,28 @@ const STATUSES: readonly StatusValue[] = [
 
     .citas__card {
       padding: 16px;
+    }
+
+    .citas__notes {
+      display: flex;
+      gap: 4px;
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--mat-sys-on-surface-variant);
+
+      mat-icon {
+        flex: none;
+        font-size: 14px;
+        width: 14px;
+        height: 14px;
+      }
+    }
+
+    .citas__notes-text {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
 
     .citas__filters {
@@ -414,7 +444,13 @@ export class OwnerAppointmentsPage implements OnInit {
     const filtered = raw.filter((r) => {
       if (st !== 'ALL' && r.appointment.status !== st) return false;
       if (pf && r.appointment.professionalId !== pf) return false;
-      if (q && !(r.appointment.clientInfo?.name ?? '').toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !(r.appointment.clientInfo?.name ?? '').toLowerCase().includes(q) &&
+        !(r.appointment.notes ?? '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
     const now = Date.now();
@@ -510,7 +546,6 @@ export class OwnerAppointmentsPage implements OnInit {
     };
 
     if (action === 'cancel') {
-      // La cancelación pasa por el diálogo con la política del negocio y el reembolso estimado.
       this.busySignal.set(null);
       this.openCancelDialog(row);
       return;
@@ -522,7 +557,11 @@ export class OwnerAppointmentsPage implements OnInit {
   }
 
   private openCancelDialog(row: OwnerAppointmentRow): void {
-    const data: CancelAppointmentDialogData = { appointment: row.appointment, tenant: this.tenant(), by: 'owner' };
+    const data: CancelAppointmentDialogData = {
+      appointment: row.appointment,
+      tenant: this.tenant(),
+      by: 'business',
+    };
     this.dialog
       .open<CancelAppointmentDialog, CancelAppointmentDialogData, Appointment>(CancelAppointmentDialog, {
         data,

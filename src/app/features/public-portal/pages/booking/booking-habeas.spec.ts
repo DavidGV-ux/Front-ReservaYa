@@ -48,7 +48,7 @@ describe('Reserva y consentimiento Habeas Data (T-11)', () => {
         { provide: WompiCheckoutService, useValue: {} },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
         { provide: TranslateService, useValue: { instant: (k: string) => k, getCurrentLang: () => 'es' } },
-        { provide: AuthService, useValue: { isAuthenticated: () => false } },
+        { provide: AuthService, useValue: { hasAccessToken: true, isAuthenticated: () => true } },
         { provide: PLATFORM_ID, useValue: 'browser' },
       ],
     });
