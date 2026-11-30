@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, PLATFORM_ID, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
@@ -137,16 +146,19 @@ interface WompiCheckoutResult {
             <div class="booking__field-title">{{ 'booking.select_time' | translate }}</div>
             <div class="slot-grid">
               @for (slot of slots(); track slot.start.getTime()) {
-                @if (slot.available) {
-                  <button
-                    mat-stroked-button
-                    class="slot-grid__slot"
-                    [class.slot-grid__slot--active]="isSelectedSlot(slot)"
-                    (click)="onSlotSelect(slot)"
-                  >
-                    {{ slotTimeLabel(slot.start) }}
-                  </button>
-                }
+                <button
+                  mat-stroked-button
+                  class="slot-grid__slot"
+                  [class.slot-grid__slot--active]="isSelectedSlot(slot)"
+                  [class.slot-grid__slot--unavailable]="!slot.available"
+                  [disabled]="!slot.available"
+                  (click)="onSlotSelect(slot)"
+                >
+                  {{ slotTimeLabel(slot.start) }}
+                  @if (!slot.available && slot.reason === 'booked') {
+                    <span class="slot-grid__slot-reason">{{ 'booking.slot_booked' | translate }}</span>
+                  }
+                </button>
               }
             </div>
             @if (!hasAvailableSlots()) {
@@ -554,6 +566,19 @@ interface WompiCheckoutResult {
       color: var(--mat-sys-on-primary);
     }
 
+    .slot-grid__slot--unavailable {
+      background: var(--mat-sys-surface-container);
+      color: var(--mat-sys-on-surface-variant);
+      opacity: 0.6;
+      text-decoration: line-through;
+    }
+
+    .slot-grid__slot-reason {
+      display: block;
+      font-size: 10px;
+      text-decoration: none;
+    }
+
     .booking__empty {
       color: var(--mat-sys-on-surface-variant);
       text-align: center;
@@ -661,7 +686,7 @@ interface WompiCheckoutResult {
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class BookingPage implements OnInit {
+export class BookingPage implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly tenants = inject(TenantService);
@@ -726,6 +751,7 @@ export class BookingPage implements OnInit {
 
   private readonly platformId = inject(PLATFORM_ID);
   private leftToConfirmation = false;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
 
   protected readonly serviceDone = computed(
     () => this.selService() !== null && this.selProfessional() !== null,
@@ -825,12 +851,37 @@ export class BookingPage implements OnInit {
   onDaySelect(day: Date): void {
     this.selDate.set(day);
     this.selSlot.set(null);
+    this.stopPolling();
+    this.refreshSlots();
+    if (this.selProfessional() && this.selService()) {
+      this.pollTimer = setInterval(() => this.refreshSlots(), 10_000);
+    }
+  }
+
+  protected refreshSlots(): void {
+    const day = this.selDate();
     const professional = this.selProfessional();
     const service = this.selService();
-    if (!professional || !service) return;
+    if (!day || !professional || !service) return;
     this.availability
       .slotsFor(day, professional.id, service.durationMinutes)
-      .subscribe((slots) => this.slotsList.set(slots));
+      .subscribe((slots) => {
+        this.slotsList.set(slots);
+        const selected = this.selSlot();
+        if (selected && !slots.some((s) => s.start.getTime() === selected.start.getTime() && s.available)) {
+          this.selSlot.set(null);
+          this.snackbar.open(this.translate.instant('booking.slot_taken'), 'OK', { panelClass: 'app-error' });
+        }
+      });
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+  }
+
+  ngOnDestroy(): void {
+    this.stopPolling();
   }
 
   onSlotSelect(slot: SlotView): void {
@@ -878,6 +929,12 @@ export class BookingPage implements OnInit {
     const professional = this.selProfessional();
     const slot = this.selSlot();
     if (!service || !professional || !slot || this.contactForm.invalid) return;
+    const cached = this.slots();
+    if (cached.length && !cached.some((s) => s.start.getTime() === slot.start.getTime() && s.available)) {
+      this.selSlot.set(null);
+      this.snackbar.open(this.translate.instant('booking.slot_taken'), 'OK', { panelClass: 'app-error' });
+      return;
+    }
 
     this.paying.set(true);
     const tenant = this.tenant();
@@ -1021,6 +1078,7 @@ export class BookingPage implements OnInit {
   }
 
   private resetSchedule(): void {
+    this.stopPolling();
     this.daysList.set([]);
     this.slotsList.set([]);
     this.selDate.set(null);
@@ -1028,9 +1086,7 @@ export class BookingPage implements OnInit {
   }
 
   private slotConflict(): void {
-    void this.translate
-      .get('booking.payment_timeout', { minutes: this.tenant()?.settings.paymentTimeoutMinutes ?? 15 })
-      .subscribe((msg) => this.snackbar.open(msg, 'OK', { panelClass: 'app-error' }));
+    this.snackbar.open(this.translate.instant('booking.payment_timeout'), 'OK', { panelClass: 'app-error' });
     this.resetSchedule();
   }
 
